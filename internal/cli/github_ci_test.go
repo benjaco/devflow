@@ -629,8 +629,7 @@ func TestGitHubEnvironmentDoesNotSelectCIMode(t *testing.T) {
 		rt.EmitLogLine("stdout", "ordinary-development-output")
 		return nil
 	}}}, "check")
-	// The stop response precedes the daemon's final log write and shutdown.
-	t.Cleanup(func() { stopJSONContractDaemon(t, root) })
+	useCLITestDaemon(t)
 	var stdout, stderr bytes.Buffer
 	app := &App{Stdout: &stdout, Stderr: &stderr}
 	err := app.Run([]string{"run", "verify", "--project", p.Name(), "--worktree", root, "--json"})

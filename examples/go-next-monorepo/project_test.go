@@ -258,11 +258,13 @@ func TestExampleProjectFlushSettlesWatchChange(t *testing.T) {
 	worktree := seededWorktree(t)
 	restoreDaemonStart := daemon.SetStartDaemonFuncForTest(func(worktree, instanceID, projectName, launchID string) error {
 		logPath := filepath.Join(worktree, ".devflow", "logs", instanceID, "daemon.log")
+		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan error, 1)
 		go func() {
-			done <- daemon.Serve(t.Context(), daemon.Options{LaunchID: launchID, Worktree: worktree, Project: projectName, LogPath: logPath})
+			done <- daemon.Serve(ctx, daemon.Options{LaunchID: launchID, Worktree: worktree, Project: projectName, LogPath: logPath})
 		}()
 		t.Cleanup(func() {
+			cancel()
 			if err := <-done; err != nil {
 				t.Error(err)
 			}
