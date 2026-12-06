@@ -74,7 +74,7 @@ func TestUpgradeProjectConfirmationCancellationAndBounds(t *testing.T) {
 func TestUpgradeProjectFlagRejectsMissingPinBeforeInstall(t *testing.T) {
 	argsPath := installFakeGo(t, 0)
 	worktree := t.TempDir()
-	writeTestFile(t, filepath.Join(worktree, "go.mod"), "module example.com/app\n\ngo 1.27.1\n")
+	writeTestFile(t, filepath.Join(worktree, "go.mod"), "module example.com/app\n\ngo 1.27.4\n")
 	var stdout, stderr bytes.Buffer
 	app := &App{Stdin: strings.NewReader("yes\n"), Stdout: &stdout, Stderr: &stderr}
 	err := app.Run([]string{"upgrade", "--project", "--worktree", worktree, "--json"})
@@ -111,7 +111,7 @@ func TestUpgradeProjectFalseKeepsGlobalRecovery(t *testing.T) {
 func TestUpgradeProjectReplacementRejectedBeforeInstall(t *testing.T) {
 	argsPath := installFakeGo(t, 0)
 	worktree := t.TempDir()
-	module := "module example.com/app\n\ngo 1.27.1\n\nrequire github.com/benjaco/devflow v1.0.0\nreplace github.com/benjaco/devflow => example.com/fork v1.1.0\n"
+	module := "module example.com/app\n\ngo 1.27.4\n\nrequire github.com/benjaco/devflow v1.0.0\nreplace github.com/benjaco/devflow => example.com/fork v1.1.0\n"
 	writeTestFile(t, filepath.Join(worktree, "go.mod"), module)
 	var stdout, stderr bytes.Buffer
 	app := &App{Stdout: &stdout, Stderr: &stderr}
@@ -131,7 +131,7 @@ func TestUpgradeProjectReplacementRejectedBeforeInstall(t *testing.T) {
 func TestUpgradeProjectFailureRetainsInstallationEvidence(t *testing.T) {
 	installFakeGo(t, 0)
 	worktree := t.TempDir()
-	module := "module example.com/app\n\ngo 1.27.1\n\nrequire github.com/benjaco/devflow v1.0.0\n"
+	module := "module example.com/app\n\ngo 1.27.4\n\nrequire github.com/benjaco/devflow v1.0.0\n"
 	writeTestFile(t, filepath.Join(worktree, "go.mod"), module)
 	// The successful fake installer creates no binary. Version inspection must
 	// fail without claiming that the global installation or cache clear failed.
@@ -152,7 +152,7 @@ func TestUpgradeProjectFailureRetainsInstallationEvidence(t *testing.T) {
 
 func TestUpgradeHeadlessSelectionNeverReadsInput(t *testing.T) {
 	worktree := t.TempDir()
-	writeTestFile(t, filepath.Join(worktree, "go.mod"), "module example.com/app\n\ngo 1.27.1\nrequire github.com/benjaco/devflow v1.0.0\n")
+	writeTestFile(t, filepath.Join(worktree, "go.mod"), "module example.com/app\n\ngo 1.27.4\nrequire github.com/benjaco/devflow v1.0.0\n")
 	reader, writer := io.Pipe()
 	defer reader.Close()
 	defer writer.Close()

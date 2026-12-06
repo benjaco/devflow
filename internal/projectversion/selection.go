@@ -141,7 +141,7 @@ func (s *Selection) ModuleSource(modulePath string) ([]byte, error) {
 	if err := file.AddModuleStmt(modulePath); err != nil {
 		return nil, err
 	}
-	if err := file.AddGoStmt("1.27.1"); err != nil {
+	if err := file.AddGoStmt("1.27.4"); err != nil {
 		return nil, err
 	}
 	if err := file.AddRequire(ModulePath, s.Version); err != nil {

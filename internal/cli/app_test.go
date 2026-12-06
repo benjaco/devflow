@@ -485,12 +485,9 @@ func (validationCLIProject) Targets() []project.Target {
 }
 
 func init() {
-	daemon.SetStartDaemonFuncForTest(func(worktree, instanceID, projectName, launchID string) error {
-		logPath := filepath.Join(worktree, ".devflow", "logs", instanceID, "daemon.log")
-		go func() {
-			_ = daemon.Serve(context.Background(), daemon.Options{LaunchID: launchID, Worktree: worktree, Project: projectName, LogPath: logPath})
-		}()
-		return nil
+	// The test executable cannot serve as a compiled adapter subprocess.
+	daemon.SetStartDaemonFuncForTest(func(string, string, string, string) error {
+		return fmt.Errorf("CLI test requires a test-scoped daemon")
 	})
 	project.Register(failCLIProject{})
 	project.Register(taskTargetCLIProject{})
@@ -543,6 +540,7 @@ func TestActionListJSON(t *testing.T) {
 }
 
 func TestMigrationCreateRunsActionJSON(t *testing.T) {
+	useCLITestDaemon(t)
 	worktree := t.TempDir()
 	app := &App{Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{}}
 	err := app.Run([]string{"migration", "create", "add-user", "--json", "--project", "cli-action-project", "--worktree", worktree})
@@ -1799,6 +1797,7 @@ func TestFlushNoTargetUsesPreferredTarget(t *testing.T) {
 }
 
 func TestFlushNoTargetUsesLastRunTarget(t *testing.T) {
+	useCLITestDaemon(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	worktree := t.TempDir()
@@ -1825,6 +1824,7 @@ func TestFlushNoTargetUsesLastRunTarget(t *testing.T) {
 }
 
 func TestFlushTimeoutReturnsStructuredFailure(t *testing.T) {
+	useCLITestDaemon(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	worktree := t.TempDir()
@@ -2178,7 +2178,7 @@ func TestBootstrapWritesWorktreeLocalBuildModuleWithSourceReplace(t *testing.T) 
 	if !strings.Contains(text, "module github.com/benjaco/devflow/localbuild/") {
 		t.Fatalf("expected generated module path, got:\n%s", text)
 	}
-	if !strings.Contains(text, "\ngo 1.27.1\n") {
+	if !strings.Contains(text, "\ngo 1.27.4\n") {
 		t.Fatalf("expected generated module to use the supported Go version, got:\n%s", text)
 	}
 	repoRoot, err := repoRoot()
@@ -2882,19 +2882,7 @@ func TestOfflineStopPreviewReportsUnknownTask(t *testing.T) {
 func TestStopCommandStopsTrackedProcess(t *testing.T) {
 	isolateJSONContractState(t)
 	worktree := t.TempDir()
-	restore := daemon.SetStartDaemonFuncForTest(func(root, _, projectName, launchID string) error {
-		done := make(chan error, 1)
-		go func() {
-			done <- daemon.Serve(t.Context(), daemon.Options{LaunchID: launchID, Worktree: root, Project: projectName})
-		}()
-		t.Cleanup(func() {
-			if err := <-done; err != nil {
-				t.Error(err)
-			}
-		})
-		return nil
-	})
-	t.Cleanup(restore)
+	useCLITestDaemon(t)
 	inst, err := instance.Resolve(worktree, "test")
 	if err != nil {
 		t.Fatal(err)
@@ -2961,6 +2949,7 @@ func TestStopCommandStopsTrackedProcess(t *testing.T) {
 }
 
 func TestStopAllStopsManagedDatabaseContainer(t *testing.T) {
+	useCLITestDaemon(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	worktree := t.TempDir()
@@ -3037,6 +3026,7 @@ func TestStopAllStopsManagedDatabaseContainer(t *testing.T) {
 }
 
 func TestExampleProjectCLIJSONLifecycle(t *testing.T) {
+	useCLITestDaemon(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("DEVFLOW_EXAMPLE_FAKE_DB", "1")
@@ -3592,4 +3582,21 @@ func recordCLIRunState(inst *api.Instance, run api.RunConfig, pid int, logPath s
 		return err
 	}
 	return instance.RecordDaemon(inst, pid, logPath)
+}
+
+func useCLITestDaemon(t *testing.T) {
+	t.Helper()
+	restore := daemon.SetStartDaemonFuncForTest(func(root, _, projectName, launchID string) error {
+		done := make(chan error, 1)
+		go func() {
+			done <- daemon.Serve(t.Context(), daemon.Options{LaunchID: launchID, Worktree: root, Project: projectName})
+		}()
+		t.Cleanup(func() {
+			if err := <-done; err != nil {
+				t.Error(err)
+			}
+		})
+		return nil
+	})
+	t.Cleanup(restore)
 }

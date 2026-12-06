@@ -559,7 +559,7 @@ unchanged.
 {
   "version": "v0.2.0",
   "modulePath": "github.com/benjaco/devflow",
-  "goVersion": "go1.27.1",
+  "goVersion": "go1.27.4",
   "launcherVersion": "v0.1.0",
   "projectVersion": "v0.2.0"
 }

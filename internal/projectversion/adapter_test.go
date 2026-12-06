@@ -27,7 +27,7 @@ func TestVerifyAdapterChecksActualSelectedModule(t *testing.T) {
 	}
 	responses := make(map[string][]byte)
 	for _, module := range modules {
-		mod := []byte("module " + module.path + "\ngo 1.27.1\n" + module.requirement)
+		mod := []byte("module " + module.path + "\ngo 1.27.4\n" + module.requirement)
 		files := map[string][]byte{
 			"go.mod":                   mod,
 			"pkg/evidence/evidence.go": []byte("package evidence\nconst Version = \"" + module.version + "\"\n"),
@@ -92,7 +92,7 @@ func TestVerifyAdapterChecksActualSelectedModule(t *testing.T) {
 				if err := os.MkdirAll(filepath.Join(source, "pkg", "evidence"), 0o755); err != nil {
 					t.Fatal(err)
 				}
-				if err := os.WriteFile(filepath.Join(source, "go.mod"), []byte("module github.com/benjaco/devflow\ngo 1.27.1\n"), 0o600); err != nil {
+				if err := os.WriteFile(filepath.Join(source, "go.mod"), []byte("module github.com/benjaco/devflow\ngo 1.27.4\n"), 0o600); err != nil {
 					t.Fatal(err)
 				}
 				if err := os.WriteFile(filepath.Join(source, "pkg", "evidence", "evidence.go"), []byte("package evidence\nconst Version = \"local\"\n"), 0o600); err != nil {

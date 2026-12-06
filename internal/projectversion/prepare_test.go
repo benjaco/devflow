@@ -23,7 +23,7 @@ import (
 )
 
 func TestPrepareRemotePinChecksumAndOfflineReuse(t *testing.T) {
-	module := []byte("module github.com/benjaco/devflow\n\ngo 1.27.1\n")
+	module := []byte("module github.com/benjaco/devflow\n\ngo 1.27.4\n")
 	var archive bytes.Buffer
 	zipWriter := zip.NewWriter(&archive)
 	for name, data := range map[string][]byte{
@@ -132,7 +132,7 @@ func TestPrepareRemotePinChecksumAndOfflineReuse(t *testing.T) {
 
 func TestPrepareRemoteReplacementPreservesCanonicalPinAndForkVersion(t *testing.T) {
 	const fork = "example.test/devflow-fork"
-	module := []byte("module " + fork + "\n\ngo 1.27.1\n")
+	module := []byte("module " + fork + "\n\ngo 1.27.4\n")
 	var archive bytes.Buffer
 	zipWriter := zip.NewWriter(&archive)
 	for name, data := range map[string][]byte{

@@ -18,7 +18,7 @@ func TestResolveProjectPin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	module := []byte("module example.test/app\n\ngo 1.27.1\n\nrequire github.com/benjaco/devflow v1.2.3\n")
+	module := []byte("module example.test/app\n\ngo 1.27.4\n\nrequire github.com/benjaco/devflow v1.2.3\n")
 	if err := os.WriteFile(filepath.Join(root, "go.mod"), module, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +49,7 @@ func TestResolveFilesystemAliasesShareRuntimeIdentity(t *testing.T) {
 	if err := os.MkdirAll(source, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(source, "go.mod"), []byte("module github.com/benjaco/devflow\ngo 1.27.1\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(source, "go.mod"), []byte("module github.com/benjaco/devflow\ngo 1.27.4\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink("source", filepath.Join(root, "source-alias")); err != nil {
@@ -90,8 +90,8 @@ func TestResolveFilesystemAliasesShareRuntimeIdentity(t *testing.T) {
 func TestResolveNoExplicitPin(t *testing.T) {
 	for name, module := range map[string]string{
 		"no module file":   "",
-		"no requirement":   "module example.test/app\n\ngo 1.27.1\n",
-		"replacement only": "module example.test/app\n\ngo 1.27.1\nreplace github.com/benjaco/devflow => example.test/fork v1.0.0\n",
+		"no requirement":   "module example.test/app\n\ngo 1.27.4\n",
+		"replacement only": "module example.test/app\n\ngo 1.27.4\nreplace github.com/benjaco/devflow => example.test/fork v1.0.0\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
@@ -110,7 +110,7 @@ func TestResolveNoExplicitPin(t *testing.T) {
 
 func TestResolveVersionReplacementAndModuleIsolation(t *testing.T) {
 	root := t.TempDir()
-	module := "module example.test/app\n\ngo 1.27.1\n\nrequire github.com/benjaco/devflow v1.2.3\n" +
+	module := "module example.test/app\n\ngo 1.27.4\n\nrequire github.com/benjaco/devflow v1.2.3\n" +
 		"replace github.com/benjaco/devflow => example.test/default v1.4.0\n" +
 		"replace github.com/benjaco/devflow v1.2.3 => example.test/selected v1.5.0\n" +
 		"replace github.com/benjaco/devflow v1.2.4 => example.test/next v1.6.0\n" +
@@ -218,13 +218,13 @@ func TestResolveLocalReplacementIncludesEmbeddedSource(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(source, "docs_users"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(source, "go.mod"), []byte("module github.com/benjaco/devflow\n\ngo 1.27.1\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(source, "go.mod"), []byte("module github.com/benjaco/devflow\n\ngo 1.27.4\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(source, "docs_users", "setup.md"), []byte("before"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	module := []byte("module example.test/app\n\ngo 1.27.1\n\nrequire github.com/benjaco/devflow v1.2.3\nreplace github.com/benjaco/devflow => \"./source checkout\"\n")
+	module := []byte("module example.test/app\n\ngo 1.27.4\n\nrequire github.com/benjaco/devflow v1.2.3\nreplace github.com/benjaco/devflow => \"./source checkout\"\n")
 	if err := os.WriteFile(filepath.Join(root, "go.mod"), module, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -266,13 +266,13 @@ func TestPrepareBuildsSelectedCommand(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(source, "cmd", "devflow"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(source, "go.mod"), []byte("module github.com/benjaco/devflow\n\ngo 1.27.1\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(source, "go.mod"), []byte("module github.com/benjaco/devflow\n\ngo 1.27.4\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(source, "cmd", "devflow", "main.go"), []byte("package main\nimport \"fmt\"\nfunc main() { fmt.Println(\"selected command\") }\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	module := []byte("module example.test/app\n\ngo 1.27.1\n\nrequire github.com/benjaco/devflow v1.2.3\nreplace github.com/benjaco/devflow => \"./source checkout\"\n")
+	module := []byte("module example.test/app\n\ngo 1.27.4\n\nrequire github.com/benjaco/devflow v1.2.3\nreplace github.com/benjaco/devflow => \"./source checkout\"\n")
 	if err := os.WriteFile(filepath.Join(root, "go.mod"), module, 0o600); err != nil {
 		t.Fatal(err)
 	}

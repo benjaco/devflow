@@ -256,18 +256,20 @@ func TestExampleProjectFlushSettlesWatchChange(t *testing.T) {
 	isolateExampleUserCache(t)
 	t.Setenv("DEVFLOW_EXAMPLE_FAKE_DB", "1")
 	worktree := seededWorktree(t)
-	daemonCtx, cancelDaemon := context.WithCancel(context.Background())
 	restoreDaemonStart := daemon.SetStartDaemonFuncForTest(func(worktree, instanceID, projectName, launchID string) error {
 		logPath := filepath.Join(worktree, ".devflow", "logs", instanceID, "daemon.log")
+		done := make(chan error, 1)
 		go func() {
-			_ = daemon.Serve(daemonCtx, daemon.Options{LaunchID: launchID, Worktree: worktree, Project: projectName, LogPath: logPath})
+			done <- daemon.Serve(t.Context(), daemon.Options{LaunchID: launchID, Worktree: worktree, Project: projectName, LogPath: logPath})
 		}()
+		t.Cleanup(func() {
+			if err := <-done; err != nil {
+				t.Error(err)
+			}
+		})
 		return nil
 	})
-	t.Cleanup(func() {
-		cancelDaemon()
-		restoreDaemonStart()
-	})
+	t.Cleanup(restoreDaemonStart)
 
 	startOut := &bytes.Buffer{}
 	app := &cli.App{Stdout: startOut, Stderr: &bytes.Buffer{}}

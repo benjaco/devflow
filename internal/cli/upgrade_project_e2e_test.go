@@ -39,7 +39,7 @@ func TestUpgradeProjectModuleProxy(t *testing.T) {
 	t.Setenv("GONOPROXY", "")
 	t.Setenv("GOPRIVATE", "")
 	const modulePath = "github.com/benjaco/devflow"
-	module := []byte("module " + modulePath + "\n\ngo 1.27.1\n")
+	module := []byte("module " + modulePath + "\n\ngo 1.27.4\n")
 	responses := make(map[string][]byte)
 	for _, version := range []string{"v1.0.0", "v1.2.3"} {
 		prefix := "/" + modulePath + "/@v/" + version
@@ -98,7 +98,7 @@ func TestUpgradeProjectModuleProxy(t *testing.T) {
 			binDirectory := t.TempDir()
 			t.Setenv("GOBIN", binDirectory)
 			worktree := t.TempDir()
-			writeTestFile(t, filepath.Join(worktree, "go.mod"), "module example.test/upgrade-project\n\ngo 1.27.1\n\nrequire github.com/benjaco/devflow v1.0.0\n")
+			writeTestFile(t, filepath.Join(worktree, "go.mod"), "module example.test/upgrade-project\n\ngo 1.27.4\n\nrequire github.com/benjaco/devflow v1.0.0\n")
 			writeTestFile(t, filepath.Join(worktree, "main.go"), "package main\nimport \"github.com/benjaco/devflow/pkg/evidence\"\nfunc main() { _ = evidence.Value }\n")
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer cancel()

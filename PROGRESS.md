@@ -13,6 +13,8 @@ Last updated: 2026-12-06
 
 ## Completed
 
+- Scoped in-process CLI and example fixture daemons to their owning tests and joined shutdown before temporary worktree removal. Updated the Go baseline and CI matrix to 1.27.4 and OpenTelemetry trace to 1.48.0 following the Windows listener lock and vulnerability scan failures.
+
 - Fixed dashboard shutdown after another client replaces its daemon. The initial two-client test stopped the replacement service on quit. The starter now verifies the child's launch ID and the receiving daemon checks it before admitting cleanup.
   - Verified replacement after an adapter rebuild and after a same-binary restart. In both cases the same ready service, daemon and watch lease survived quit. Normal owned shutdown and detached watch attachment also passed.
   - Normal and race suites, vet, Staticcheck, module and formatting checks, CLI/example builds, version JSON, and Windows amd64 cross-compilation passed on macOS. The terminal and protocol cases each passed three focused race repetitions. Real Delve and opt-in Docker/Payload E2Es were excluded. Native Windows execution remains pending.

@@ -24,7 +24,7 @@ func TestUpdateProjectPinAndChecksumsPreservesApplicationModule(t *testing.T) {
 	const pseudo = "v1.1.1-0.20260910123456-abcdefabcdef"
 	responses := make(map[string][]byte)
 	for _, version := range []string{"v1.0.0", "v1.1.0", pseudo} {
-		mod := "module " + ModulePath + "\ngo 1.27.1\n"
+		mod := "module " + ModulePath + "\ngo 1.27.4\n"
 		prefix := "/" + ModulePath + "/@v/" + version
 		responses[prefix+".mod"] = []byte(mod)
 		responses[prefix+".info"] = []byte(`{"Version":"` + version + `","Time":"2026-09-10T12:34:56Z"}`)
@@ -63,13 +63,13 @@ func TestUpdateProjectPinAndChecksumsPreservesApplicationModule(t *testing.T) {
 			if err := os.MkdirAll(library, 0o755); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(filepath.Join(library, "go.mod"), []byte("module example.test/local\ngo 1.27.1\n"), 0o644); err != nil {
+			if err := os.WriteFile(filepath.Join(library, "go.mod"), []byte("module example.test/local\ngo 1.27.4\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			if err := os.WriteFile(filepath.Join(library, "local.go"), []byte("package local\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			module := []byte("module example.test/application\n\ngo 1.27.1\n\nrequire (\n github.com/benjaco/devflow v1.0.0\n example.test/local v0.0.0\n)\n\nreplace example.test/local => \"../local library\"\n")
+			module := []byte("module example.test/application\n\ngo 1.27.4\n\nrequire (\n github.com/benjaco/devflow v1.0.0\n example.test/local v0.0.0\n)\n\nreplace example.test/local => \"../local library\"\n")
 			if err := os.WriteFile(filepath.Join(root, "go.mod"), module, 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -145,7 +145,7 @@ func TestUpdateRejectsReplacementsAndInvalidVersions(t *testing.T) {
 				if err := os.Mkdir(source, 0o755); err != nil {
 					t.Fatal(err)
 				}
-				if err := os.WriteFile(filepath.Join(source, "go.mod"), []byte("module github.com/benjaco/devflow\ngo 1.27.1\n"), 0o600); err != nil {
+				if err := os.WriteFile(filepath.Join(source, "go.mod"), []byte("module github.com/benjaco/devflow\ngo 1.27.4\n"), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -189,7 +189,7 @@ func TestUpdateRejectsReplacementsAndInvalidVersions(t *testing.T) {
 func TestUpdateDownloadFailuresPreserveOriginalFiles(t *testing.T) {
 	for _, failure := range []string{"unavailable version", "checksum mismatch"} {
 		t.Run(failure, func(t *testing.T) {
-			mod := "module " + ModulePath + "\ngo 1.27.1\n"
+			mod := "module " + ModulePath + "\ngo 1.27.4\n"
 			archive := moduleZip(t, ModulePath, "v1.1.0", map[string]string{"go.mod": mod, "version.go": "package devflow\n"})
 			proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if strings.HasSuffix(r.URL.Path, "v1.0.0.mod") || (failure != "unavailable version" && strings.HasSuffix(r.URL.Path, "v1.1.0.mod")) {
@@ -216,7 +216,7 @@ func TestUpdateDownloadFailuresPreserveOriginalFiles(t *testing.T) {
 				}
 			})
 			root := t.TempDir()
-			module := []byte("module example.test/app\ngo 1.27.1\nrequire github.com/benjaco/devflow v1.0.0\n")
+			module := []byte("module example.test/app\ngo 1.27.4\nrequire github.com/benjaco/devflow v1.0.0\n")
 			sum := []byte{}
 			if failure == "checksum mismatch" {
 				sum = []byte(ModulePath + " v1.1.0 h1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n")
@@ -248,7 +248,7 @@ func TestUpdateDownloadFailuresPreserveOriginalFiles(t *testing.T) {
 func TestUpdateCancellationAndConcurrentEditPreserveOriginalFiles(t *testing.T) {
 	for _, operation := range []string{"cancel", "edit project"} {
 		t.Run(operation, func(t *testing.T) {
-			mod := "module " + ModulePath + "\ngo 1.27.1\n"
+			mod := "module " + ModulePath + "\ngo 1.27.4\n"
 			archive := moduleZip(t, ModulePath, "v1.1.0", map[string]string{"go.mod": mod, "version.go": "package devflow\n"})
 			entered, release := make(chan struct{}), make(chan struct{})
 			var enteredOnce sync.Once
@@ -292,7 +292,7 @@ func TestUpdateCancellationAndConcurrentEditPreserveOriginalFiles(t *testing.T) 
 				}
 			})
 			root := t.TempDir()
-			module := []byte("module example.test/app\ngo 1.27.1\nrequire github.com/benjaco/devflow v1.0.0\n")
+			module := []byte("module example.test/app\ngo 1.27.4\nrequire github.com/benjaco/devflow v1.0.0\n")
 			sum := []byte{}
 			if err := os.WriteFile(filepath.Join(root, "go.mod"), module, 0o600); err != nil {
 				t.Fatal(err)
