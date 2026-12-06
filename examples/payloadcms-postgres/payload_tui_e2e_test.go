@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,8 +11,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/charmbracelet/x/xpty"
 
 	"github.com/benjaco/devflow/internal/testutil"
 	"github.com/benjaco/devflow/pkg/api"
@@ -89,7 +86,7 @@ func TestPayloadTUIWorkflowE2E(t *testing.T) {
 	env["DATABASE_URL"], env["TERM"] = db.URL, "xterm-256color"
 	terminalLog := filepath.Join(t.TempDir(), "terminal.log")
 	t.Log("bootstrap fresh Next/Payload project through bare devflow in an owned terminal")
-	tui := startPayloadTUITerminal(t, ctx, binary, root, terminalLog, env)
+	tui := testutil.StartTerminal(t, ctx, binary, root, terminalLog, env)
 	t.Cleanup(func() {
 		if t.Failed() {
 			for _, path := range []string{terminalLog, instance.LogPath(root, id, "daemon"), instance.LogPath(root, id, "tui")} {
@@ -116,7 +113,7 @@ func TestPayloadTUIWorkflowE2E(t *testing.T) {
 			data, _ := os.ReadFile(stopLog)
 			t.Errorf("stop fixture: %v\n%s", err, data)
 		}
-		tui.stop(t)
+		tui.Stop(t)
 		// A stop acknowledgment can precede the daemon's final log write.
 		deadline := time.Now().Add(5 * time.Second)
 		for _, pid := range pids {
@@ -250,7 +247,7 @@ func TestPayloadTUIWorkflowE2E(t *testing.T) {
 	}
 }
 
-func waitPayloadTUI(t *testing.T, ctx context.Context, tui *payloadTUITerminal, log, description string, timeout time.Duration, ready func() bool) {
+func waitPayloadTUI(t *testing.T, ctx context.Context, tui *testutil.Terminal, log, description string, timeout time.Duration, ready func() bool) {
 	t.Helper()
 	wait, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -271,7 +268,7 @@ func waitPayloadTUI(t *testing.T, ctx context.Context, tui *payloadTUITerminal, 
 	}
 }
 
-func startPayloadTUIMigration(t *testing.T, ctx context.Context, tui *payloadTUITerminal, log, name string) int {
+func startPayloadTUIMigration(t *testing.T, ctx context.Context, tui *testutil.Terminal, log, name string) int {
 	t.Helper()
 	mark := payloadTUILogSize(t, log)
 	if err := tui.WriteString("m"); err != nil {
@@ -286,7 +283,7 @@ func startPayloadTUIMigration(t *testing.T, ctx context.Context, tui *payloadTUI
 	return mark
 }
 
-func waitPayloadTUIMigrationReady(t *testing.T, ctx context.Context, tui *payloadTUITerminal, log string, mark int, root, id, name, previous string) api.NodeStatus {
+func waitPayloadTUIMigrationReady(t *testing.T, ctx context.Context, tui *testutil.Terminal, log string, mark int, root, id, name, previous string) api.NodeStatus {
 	t.Helper()
 	var node api.NodeStatus
 	waitPayloadTUI(t, ctx, tui, log, "migration file and resumed watch", 2*time.Minute, func() bool {
@@ -305,7 +302,7 @@ func waitPayloadTUIMigrationReady(t *testing.T, ctx context.Context, tui *payloa
 	return node
 }
 
-func waitPayloadTUIPrompt(t *testing.T, ctx context.Context, tui *payloadTUITerminal, log, root, id, task, kind, previous string) api.Prompt {
+func waitPayloadTUIPrompt(t *testing.T, ctx context.Context, tui *testutil.Terminal, log, root, id, task, kind, previous string) api.Prompt {
 	t.Helper()
 	var found api.Prompt
 	waitPayloadTUI(t, ctx, tui, log, "pending "+kind+" prompt", time.Minute, func() bool {
@@ -332,7 +329,7 @@ func waitPayloadTUIPrompt(t *testing.T, ctx context.Context, tui *payloadTUITerm
 	return found
 }
 
-func waitPayloadTUIReadyAfter(t *testing.T, ctx context.Context, tui *payloadTUITerminal, log, root, id string, prompt api.Prompt, previous string) api.NodeStatus {
+func waitPayloadTUIReadyAfter(t *testing.T, ctx context.Context, tui *testutil.Terminal, log, root, id string, prompt api.Prompt, previous string) api.NodeStatus {
 	t.Helper()
 	var node api.NodeStatus
 	waitPayloadTUI(t, ctx, tui, log, "answered prompt and restarted Payload readiness", time.Minute, func() bool {
@@ -389,97 +386,4 @@ func payloadTUILogSize(t *testing.T, path string) int {
 		t.Fatal(err)
 	}
 	return int(info.Size())
-}
-
-type payloadTUITerminal struct {
-	pty  xpty.Pty
-	cmd  *exec.Cmd
-	done chan struct{}
-	err  error
-}
-
-func startPayloadTUITerminal(t *testing.T, ctx context.Context, binary, root, log string, env map[string]string) *payloadTUITerminal {
-	t.Helper()
-	pty, err := xpty.NewPty(120, 30)
-	if err != nil {
-		t.Fatal(err)
-	}
-	out, err := os.Create(log)
-	if err != nil {
-		_ = pty.Close()
-		t.Fatal(err)
-	}
-	cmd := exec.CommandContext(ctx, binary)
-	cmd.Dir = root
-	merged := map[string]string{}
-	for _, entry := range os.Environ() {
-		key, value, _ := strings.Cut(entry, "=")
-		merged[key] = value
-	}
-	for key, value := range env {
-		merged[key] = value
-	}
-	for key, value := range merged {
-		cmd.Env = append(cmd.Env, key+"="+value)
-	}
-	// A full-screen TUI needs a controlling terminal, as provided by a shell.
-	// Merely connecting its stdin/stdout to a PTY does not supply /dev/tty.
-	preparePayloadTUITerminal(cmd)
-	if err := pty.Start(cmd); err != nil {
-		_ = pty.Close()
-		_ = out.Close()
-		t.Fatal(err)
-	}
-	if unix, ok := pty.(*xpty.UnixPty); ok {
-		_ = unix.Slave().Close()
-	}
-	terminal := &payloadTUITerminal{pty: pty, cmd: cmd, done: make(chan struct{})}
-	readDone := make(chan struct{})
-	go func() {
-		// A Unix PTY ends with EIO after the child closes its slave.
-		_, _ = io.Copy(out, pty)
-		close(readDone)
-	}()
-	go func() {
-		terminal.err = xpty.WaitProcess(ctx, cmd)
-		if _, unix := pty.(*xpty.UnixPty); !unix {
-			_ = pty.Close()
-		}
-		<-readDone
-		_ = pty.Close()
-		_ = out.Close()
-		close(terminal.done)
-	}()
-	return terminal
-}
-
-func (p *payloadTUITerminal) WriteString(keys string) error {
-	_, err := io.WriteString(p.pty, keys)
-	return err
-}
-
-func (p *payloadTUITerminal) Alive() bool {
-	select {
-	case <-p.done:
-		return false
-	default:
-		return true
-	}
-}
-
-func (p *payloadTUITerminal) Wait() error {
-	<-p.done
-	return p.err
-}
-
-func (p *payloadTUITerminal) stop(t *testing.T) {
-	t.Helper()
-	if p.Alive() {
-		_ = p.cmd.Process.Kill()
-	}
-	select {
-	case <-p.done:
-	case <-time.After(10 * time.Second):
-		t.Error("terminal process/output did not join")
-	}
 }

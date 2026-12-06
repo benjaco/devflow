@@ -23,6 +23,7 @@
 - global OS user task cache with project namespaces
 - explicit documentation split between project adoption and Devflow contributor workflows
 - per-worktree localbuild locking for concurrent project-local binary builds
+- lifecycle previews across adapter rebuilds and offline recovery without daemon startup or replacement
 - reliable `stop --all` cleanup for daemon-owned work, recorded service process groups, and stale status PIDs
 - explicit service lifecycle contract for attached run, CI readiness probes, detached run/watch, flush, status, and stop
 - graph affected explanations plus aligned ignore semantics for watch matching and fingerprinting
@@ -41,8 +42,7 @@
 The CM Navigator agent-integration review has an approved engineering sequence in [Agent verification: assessment and implementation plan](agent-verification-plan.md). Item 1 (execution ownership), its current-only revision and CI correction are accepted. Item 2 (startup/flush freshness) and its Windows CI correction are accepted; see [regression evidence](watch-freshness-verification.md). Item 3 (validation lifecycle parity) is accepted; see [lifecycle evidence](validation-lifecycle-verification.md). Item 4 (log following, JSON errors and direct cancellation) is accepted; see [CLI evidence](cli-reliability-verification.md). Successful upgrades discard the shared task artifact cache; future work targets the current API/state contracts directly. Continue one item at a time after review; the original assessment baseline is `a7fe4f8`.
 
 1. Review automatic GitHub CI presentation and its local/hosted demo after the adoption corrections at `431603d`; see [GitHub presentation verification](github-presentation-verification.md). Keep the existing single invocation and parallel scheduler; composite/workflow exporters and runner-owned action markers are outside this work.
-2. Separate lifecycle-preview admission from daemon replacement while preserving offline recovery previews. Source review found `stop --preview` and `restart --preview` still call `Ensure`; add their own reproductions before changing behavior.
-3. Validate the changed contracts in native Windows CI and real adoption; broader same-worktree concurrency and MCP remain deferred.
+2. Validate the changed contracts in native Windows CI and real adoption; broader same-worktree concurrency and MCP remain deferred.
 
 The earlier BikeCoach adoption work remains useful alongside that sequence:
 

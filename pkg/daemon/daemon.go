@@ -361,6 +361,38 @@ func Dial(worktree string) (*Client, error) {
 	return &Client{worktree: root, instanceID: id, socketPath: socketPath}, nil
 }
 
+// PreviewLifecycle asks the running daemon for its plan. Starting or upgrading
+// a daemon here could stop precisely the processes the caller wants to inspect.
+func PreviewLifecycle(ctx context.Context, worktree string, req Request) (Response, error) {
+	switch req.Action {
+	case ActionStop, ActionRestart, ActionInvalidate, ActionRetarget:
+	default:
+		return Response{}, fmt.Errorf("action %q does not support lifecycle planning", req.Action)
+	}
+	req.Preview = true
+	client, err := Dial(worktree)
+	if err != nil {
+		return Response{}, clierror.Wrap(err, "daemon_unavailable", "transport")
+	}
+	resp, err := client.Call(ctx, req)
+	var op *net.OpError
+	offline := errors.Is(err, os.ErrNotExist) || errors.Is(err, connectionRefused)
+	if !offline || !errors.As(err, &op) || op.Op != "dial" {
+		return resp, err
+	}
+	if err := ctx.Err(); err != nil {
+		return Response{}, clierror.Wrap(err, "daemon_unavailable", "transport")
+	}
+	// The listener is absent. Use the same planner on retained state, with
+	// no in-memory active run, as an offline recovery daemon would.
+	s := Server{worktree: client.worktree, instanceID: client.instanceID, projectName: req.Project}
+	resp = s.handleRequest(ctx, req)
+	if resp.Error != nil {
+		return resp, resp.Error
+	}
+	return resp, nil
+}
+
 func (c *Client) Ping(ctx context.Context) error {
 	_, err := c.Call(ctx, Request{Action: ActionPing})
 	return err
@@ -681,12 +713,11 @@ func (s *Server) handleConn(ctx context.Context, conn net.Conn) {
 		detachEvents()
 		<-eventsDone
 	}
-	if err := writeFrame(frame{Type: responseFrameType, ID: req.ID, Response: &resp}); err != nil {
-		return
+	if err := writeFrame(frame{Type: responseFrameType, ID: req.ID, Response: &resp}); err == nil {
+		awaitResponseAck(conn, dec, req.ID)
 	}
-	awaitResponseAck(conn, dec, req.ID)
-	// A stop-all preview is read-only. Only the executed action may tear down
-	// the daemon after its response has been delivered.
+	// Once stop-all succeeds the daemon owns shutdown, even if the caller
+	// disconnects before receiving the result.
 	if req.Action == ActionStop && req.All && !req.Preview && resp.OK {
 		s.requestShutdown(req)
 	}
@@ -716,6 +747,17 @@ func (s *Server) handleRequest(ctx context.Context, req Request) Response {
 			return errorResponse(req.ID, err)
 		}
 		ctx = requestRunContext(ctx, req)
+	}
+	if req.Action == ActionStop && req.All && req.Task != "" {
+		return errorResponse(req.ID, clierror.Wrap(fmt.Errorf("--all and --task are mutually exclusive"), "invalid_arguments", "parsing"))
+	}
+	if req.Preview {
+		lifecycle, err := s.previewLifecycle(req)
+		resp.Lifecycle = lifecycle
+		if err != nil {
+			return responseWithError(resp, err)
+		}
+		return resp
 	}
 	switch req.Action {
 	case ActionPing:
@@ -763,14 +805,6 @@ func (s *Server) handleRequest(ctx context.Context, req Request) Response {
 		}
 		return resp
 	case ActionStop:
-		if req.Preview {
-			lifecycle, err := s.previewLifecycle(req)
-			resp.Lifecycle = lifecycle
-			if err != nil {
-				return responseWithError(resp, err)
-			}
-			return resp
-		}
 		// Record the request before cleanup can block; caller identity is reported, not authenticated.
 		s.writeDaemonLog("event=daemon_stop_requested request_id=%.128q caller_pid=%d caller_source=request pid=%d all=%t", req.ID, req.CallerPID, os.Getpid(), req.All)
 		result, err := s.stopWork(ctx, req.All, req.Task)
@@ -789,14 +823,6 @@ func (s *Server) handleRequest(ctx context.Context, req Request) Response {
 		}
 		return resp
 	case ActionRestart:
-		if req.Preview {
-			lifecycle, err := s.previewLifecycle(req)
-			resp.Lifecycle = lifecycle
-			if err != nil {
-				return responseWithError(resp, err)
-			}
-			return resp
-		}
 		result, lifecycle, err := s.restart(ctx, req.Project, req.Task, req.Upstream, req.Downstream, req.MaxParallel)
 		if result != nil {
 			resp.Run = result
@@ -807,14 +833,6 @@ func (s *Server) handleRequest(ctx context.Context, req Request) Response {
 		}
 		return resp
 	case ActionInvalidate:
-		if req.Preview {
-			lifecycle, err := s.previewLifecycle(req)
-			resp.Lifecycle = lifecycle
-			if err != nil {
-				return responseWithError(resp, err)
-			}
-			return resp
-		}
 		lifecycle, err := s.invalidateAndRelaunch(ctx, req.Task)
 		resp.Lifecycle = lifecycle
 		if err != nil {
@@ -822,14 +840,6 @@ func (s *Server) handleRequest(ctx context.Context, req Request) Response {
 		}
 		return resp
 	case ActionRetarget:
-		if req.Preview {
-			lifecycle, err := s.previewLifecycle(req)
-			resp.Lifecycle = lifecycle
-			if err != nil {
-				return responseWithError(resp, err)
-			}
-			return resp
-		}
 		lifecycle, err := s.retarget(ctx, req.Target)
 		resp.Lifecycle = lifecycle
 		if err != nil {
@@ -1936,6 +1946,10 @@ func (s *Server) previewLifecycle(req Request) (*api.LifecycleResult, error) {
 			return result, nil
 		}
 		result.Plan, err = s.planTaskStop(inst, req.Task)
+		if err != nil {
+			result.Success = false
+			result.Error = clierror.Describe(err, "operation_failed", "execution")
+		}
 		return result, err
 	case ActionRestart:
 		projectName := req.Project

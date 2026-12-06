@@ -1,12 +1,12 @@
 //go:build !windows
 
-package payloadcmspostgres
+package testutil
 
 import (
 	"os/exec"
 	"syscall"
 )
 
-func preparePayloadTUITerminal(cmd *exec.Cmd) {
+func prepareTerminal(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
 }

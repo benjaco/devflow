@@ -71,6 +71,13 @@ disabled. Vet, affected-package Staticcheck, CLI/example builds, version JSON,
 Windows TUI test compilation and formatting/diff checks pass. Evidence:
 `/tmp/devflow-escape-patch-{full,race,tui}.log`.
 
+The default suite now includes a compiled bare-CLI terminal smoke. Run
+`go test -count=1 ./internal/cli -run TestBareDashboardEscapePreservesOwnedService`.
+On macOS this passed with the current handler and failed at the first Escape
+when the previous quit behavior was restored in a disposable copy. The same
+test selects ConPTY on Windows. The separate [Windows handoff](stability-handoffs.md)
+covers the historical idle condition and IDE terminal.
+
 ## Limits
 
 A decoded key does not prove a physical keypress or user intent. Native Windows

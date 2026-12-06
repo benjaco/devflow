@@ -46,7 +46,7 @@ func TestActionListDoesNotStartDaemon(t *testing.T) {
 	}
 }
 
-func TestBootstrapActionInspectionPreservesWatcherAfterAdapterRebuild(t *testing.T) {
+func TestBootstrapInspectionPreservesWatcherAfterAdapterRebuild(t *testing.T) {
 	isolateJSONContractState(t)
 	worktree := t.TempDir()
 	writeLocalProjectFile(t, worktree, actionInspectionProjectSource)
@@ -118,6 +118,20 @@ func TestBootstrapActionInspectionPreservesWatcherAfterAdapterRebuild(t *testing
 			}
 			if actions.Project != "action-inspection" || len(actions.Actions) != 1 || actions.Actions[0].Label != change.label {
 				t.Fatalf("inspection did not load current adapter metadata: %+v", actions)
+			}
+			var stop struct{ Plan api.LifecyclePlan }
+			if err := json.Unmarshal([]byte(call(t, "stop", "--all", "--preview", "--json")), &stop); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(stop.Plan.ProcessesToStop, []string{"daemon", "harmless"}) {
+				t.Fatalf("stop preview = %+v", stop.Plan)
+			}
+			var restart api.LifecycleResult
+			if err := json.Unmarshal([]byte(call(t, "restart", "harmless", "--preview", "--json")), &restart); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(restart.Plan.ServicesToRestart, []string{"harmless"}) {
+				t.Fatalf("restart preview = %+v", restart.Plan)
 			}
 			after := status(t)
 			if !reflect.DeepEqual(after.Daemon, before.Daemon) || after.RunID != before.RunID || !reflect.DeepEqual(after.Nodes, before.Nodes) {

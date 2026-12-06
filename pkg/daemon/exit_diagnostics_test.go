@@ -88,6 +88,44 @@ func TestStopDiagnosticsPrecedeCleanupAndCorrelateShutdown(t *testing.T) {
 	}
 }
 
+func TestStopAllFinishesShutdownAfterClientDisconnects(t *testing.T) {
+	cache := t.TempDir()
+	t.Setenv("HOME", cache)
+	t.Setenv("XDG_CACHE_HOME", cache)
+	t.Setenv("LOCALAPPDATA", cache)
+	worktree := t.TempDir()
+	inst, err := instance.Resolve(worktree, "stop-disconnect")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{worktree: worktree, instanceID: inst.ID, logPath: filepath.Join(worktree, "daemon.log"), shutdown: make(chan struct{})}
+	serverConn, clientConn := net.Pipe()
+	defer clientConn.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.handleConn(ctx, serverConn)
+	}()
+	if err := json.NewEncoder(clientConn).Encode(Request{Action: ActionStop, All: true}); err != nil {
+		t.Fatal(err)
+	}
+	// The server accepted the request. Losing its reply must not leave the
+	// daemon alive after it has already torn down the environment.
+	clientConn.Close()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		t.Fatal("stop handler did not return")
+	}
+	select {
+	case <-s.shutdown:
+	default:
+		t.Fatal("daemon stayed up after accepting stop --all")
+	}
+}
+
 func TestStopDiagnosticsRetainFailureWithoutShutdownAndExcludePreview(t *testing.T) {
 	worktree := t.TempDir()
 	inst, err := instance.Resolve(worktree, "diagnostic-test")

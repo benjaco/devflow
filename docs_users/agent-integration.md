@@ -195,7 +195,7 @@ a flush with no further changes reports that state without another retry.
 
 This guarantee is limited to declared inputs visible to polling through the final scan. It cannot prove transient or metadata-preserving edits were observed, and it does not execute tests absent from the target. Generated task outputs are excluded only when their current metadata still matches the producer's completion record. Adjacent source edits and later edits to input/output paths remain observable, including changes made while downstream tasks are still running.
 
-For explicit service lifecycle changes, preview and then execute against the same per-worktree daemon:
+Preview and execute in the same worktree. A preview uses the live daemon’s graph when available and can read persisted state during offline recovery. Execution resolves the adapter again and may replace an outdated daemon, so treat the plan as a snapshot.
 
 ```bash
 devflow restart backend_debug --preview --json

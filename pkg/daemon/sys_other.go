@@ -2,6 +2,11 @@
 
 package daemon
 
-import "os/exec"
+import (
+	"os/exec"
+	"syscall"
+)
+
+const connectionRefused = syscall.ECONNREFUSED
 
 func prepareDaemonCmd(cmd *exec.Cmd) {}

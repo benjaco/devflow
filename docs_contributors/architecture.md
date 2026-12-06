@@ -939,9 +939,13 @@ Mutable ownership is implemented by one daemon per worktree. CLI and TUI operati
 - flush sync/ack coordination
 - TUI actions such as invalidate/rerun, retarget, and Prisma migration authoring
 
+Instance lookup and creation hash the same absolute worktree path after resolving symlinks. When directories are missing, the existing parent supplies the canonical path for their creation.
+
+Lifecycle previews query the live daemon directly. If the socket is missing or refuses the connection, the same planner can run against retained state without starting a daemon. Once an executed full stop succeeds, the daemon completes shutdown even if the client loses the final reply.
+
 Daemon startup is serialized by a per-instance file lock under worktree state so concurrent CLI/TUI commands cannot start competing daemons for the same worktree.
 
-TUI daemon ownership is explicit. If bare `devflow` or `devflow tui` creates the daemon for that TUI session, TUI exit sends the normal all-work stop request so active services, managed databases, and the daemon shut down together. If the TUI connects to a daemon that already existed, TUI exit only disconnects the UI.
+TUI daemon ownership is explicit. If bare `devflow` or `devflow tui` creates the daemon for that TUI session, TUI exit sends the normal all-work stop request so active services, managed databases, and the daemon shut down together. If the TUI connects to a daemon that already existed, TUI exit only disconnects the UI. A second client can replace a daemon while the original TUI stays open. In that case the old TUI can stop the replacement on quit. See the [ownership reproduction](stability-handoffs.md).
 
 An action that resumes the previous detached target preserves that live target's
 headless prompt policy. The foreground action's policy, deadline, cancellation
@@ -959,7 +963,7 @@ Exit observations reuse these logs and the existing Windows bootstrap parent. Th
 
 Dashboard Escape is consumed without stopping the application because terminal
 decoding can synthesize it from a delayed prefix. Modal Escape still cancels
-locally; explicit quit retains session-owned daemon cleanup.
+locally. Explicit quit reports a failed owned stop and preserves any earlier failure. The dashboard event-file reader advances its offset after each newline so a split JSONL record can be completed on the next read.
 
 Devflow maintains one current API, daemon protocol, and state model. It has no old-state migration, retired launcher discovery, process-command scanning, or supervisor-log parsing. Recovery reconciles current explicitly recorded resources; it does not infer ownership from a process name or log message.
 

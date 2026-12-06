@@ -165,6 +165,9 @@ const (
 )
 
 var callDaemonForTUI = func(ctx context.Context, root string, req daemon.Request, onEvent func(api.Event)) (daemon.Response, error) {
+	if req.Preview {
+		return daemon.PreviewLifecycle(ctx, root, req)
+	}
 	client, _, err := daemon.Ensure(ctx, root, "")
 	if err != nil {
 		return daemon.Response{}, err
@@ -277,6 +280,9 @@ func maybeStopDaemonForTUI(client *daemon.Client, enabled bool, diagnostics *tui
 	diagnostics.recordEvent("event=daemon_cleanup_started request_id=%s owned=true", req.ID)
 	err := stopDaemonForTUI(ctx, client, req)
 	diagnostics.recordEvent("event=daemon_cleanup_completed request_id=%s error=%t error_type=%T cancelled=%t deadline=%t", req.ID, err != nil, err, errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded))
+	if err != nil && diagnostics != nil {
+		diagnostics.recordError(fmt.Errorf("stop TUI-owned environment: %w", err))
+	}
 	return err
 }
 
@@ -1950,15 +1956,15 @@ func (d *dashboard) readNewEvents() []api.Event {
 	out := make([]api.Event, 0, 8)
 	for {
 		line, err := reader.ReadBytes('\n')
-		if len(line) > 0 {
-			d.eventOffset += int64(len(line))
-			var evt api.Event
-			if jsonErr := json.Unmarshal(line, &evt); jsonErr == nil {
-				out = append(out, evt)
-			}
-		}
 		if err != nil {
+			// A writer can still be appending the final JSONL record. Resume
+			// at its beginning once a newline commits the complete event.
 			break
+		}
+		d.eventOffset += int64(len(line))
+		var evt api.Event
+		if json.Unmarshal(line, &evt) == nil {
+			out = append(out, evt)
 		}
 	}
 	return out

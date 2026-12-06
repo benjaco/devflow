@@ -33,14 +33,10 @@ type TaskStamp struct {
 }
 
 func Resolve(worktree, label string) (*api.Instance, error) {
-	real, err := fsutil.Realpath(worktree)
+	id, real, err := IDForWorktree(worktree)
 	if err != nil {
-		real, err = filepath.Abs(worktree)
-		if err != nil {
-			return nil, err
-		}
+		return nil, err
 	}
-	id := instanceID(real)
 	path := instancePath(real, id)
 	if err := os.MkdirAll(path, 0o755); err != nil {
 		return nil, err
@@ -78,14 +74,33 @@ func Resolve(worktree, label string) (*api.Instance, error) {
 }
 
 func IDForWorktree(worktree string) (string, string, error) {
-	real, err := fsutil.Realpath(worktree)
+	abs, err := filepath.Abs(worktree)
 	if err != nil {
-		real, err = filepath.Abs(worktree)
-		if err != nil {
-			return "", "", err
-		}
+		return "", "", err
+	}
+	real, err := resolveWorktreePath(abs)
+	if err != nil {
+		return "", "", err
 	}
 	return instanceID(real), real, nil
+}
+
+// Resolve can create a missing worktree. Canonicalize its existing ancestors
+// so creating the directory cannot change its daemon socket and instance ID.
+func resolveWorktreePath(abs string) (string, error) {
+	real, err := fsutil.Realpath(abs)
+	if !os.IsNotExist(err) {
+		return real, err
+	}
+	parent := filepath.Dir(abs)
+	if parent == abs {
+		return "", err
+	}
+	dir, err := resolveWorktreePath(parent)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, filepath.Base(abs)), nil
 }
 
 func Save(inst *api.Instance) error {

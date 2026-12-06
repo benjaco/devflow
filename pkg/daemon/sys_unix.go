@@ -7,6 +7,8 @@ import (
 	"syscall"
 )
 
+const connectionRefused = syscall.ECONNREFUSED
+
 func prepareDaemonCmd(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 }

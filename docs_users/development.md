@@ -122,7 +122,7 @@ Run `devflow` or `devflow tui` with no args in a project worktree to start or re
 
 Use `devflow tui --instance <id>` only when you intentionally want to attach to a specific existing instance. In that attach-only mode, Devflow does not start or retarget background work for you.
 
-If that TUI launch had to start the worktree daemon, quitting the TUI also stops daemon-owned work and exits the daemon. If a daemon was already running before the TUI connected, quitting only closes the UI; after terminal restoration DevFlow prints exact status/stop commands for the background workflow that remains alive.
+If that TUI launch had to start the worktree daemon, quitting the TUI also stops daemon-owned work and exits the daemon. If a daemon was already running before the TUI connected, quitting only closes the UI; after terminal restoration DevFlow prints exact status/stop commands for the background workflow that remains alive. If another client replaces a daemon that this dashboard started, quitting the older dashboard can stop the replacement service. Close the owning dashboard before starting the replacement workflow.
 
 Each TUI session appends start/stop diagnostics to the owner-only per-instance `tui.log`. If the UI panics, Devflow restores the terminal when recovery is possible, returns an error containing the exact log path, and writes the panic plus stack there. Fatal Go runtime failures and panics in dependency-owned goroutines are also duplicated to that file. Inspect the latest lines with:
 
@@ -277,7 +277,7 @@ devflow cache gc --json
 
 On Windows, cache restoration retries brief rename conflicts for up to two seconds per move. If a path remains locked or inaccessible, the task fails with the actual restore error in its retained log; copied-file counters do not mean restoration succeeded. Original outputs and the shared cache are preserved when recovery succeeds. If rollback cannot finish, the error gives the recovery directory containing backups. Inspect the reported path and known reader before retrying; Devflow does not stop unrelated processes to release file handles.
 
-The TUI `r` action immediately invalidates and reruns the selected task scope. For CLI automation, use `restart --preview --json` or `stop --preview --json` before the matching lifecycle command.
+The TUI `r` action immediately invalidates and reruns the selected task scope. For CLI automation, use `restart --preview --json` or `stop --preview --json` before the matching lifecycle command. Previews use the running daemon even after an adapter edit. With the daemon offline, they read the saved instance state. The subsequent command can refresh an outdated daemon.
 
 ## Runtime State
 

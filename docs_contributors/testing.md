@@ -384,3 +384,20 @@ See [run-control verification](run-control-verification.md) for item 5's observe
 Prompt tests must exercise simultaneous tasks, strict typed answers, reconnect, cancellation/deadlines, duplicate/stale responses and transient secret cleanup. A rejected prompt handler must stop its blocked subprocess. After a secret response, subprocess output is suppressed before stdin is written; raw output may still match later declared prompts. CLI tests must prove flags reach direct and daemon execution and that public cancellation remains active during Git finalization after the DAG.
 
 Use file/channel handshakes for queued cancellation and child-process pauses, portable Go helpers and explicit executable suffixes. Poll historical state through public commands without loading the adapter. Verify the final event/result against retained evidence after cleanup, and distinguish accepted cancellation from confirmed completion. Existing live services and external projects are outside the test fixtures.
+
+
+## Dashboard and lifecycle stability
+
+`TestBareDashboardEscapePreservesOwnedService` runs in the default suite. It
+launches the compiled bare CLI with a Go fixture in a controlling PTY or Windows
+ConPTY, waits for decoded input, checks the original daemon and service PIDs
+across dashboard and help Escape, then requires explicit quit to release both.
+The simulation tests separately control the decoder timer and fragment boundaries.
+
+`TestBootstrapInspectionPreservesWatcherAfterAdapterRebuild` compares the live
+daemon, service, attempt and lease across previews after an adapter edit.
+Offline preview tests use retained state and check the daemon record.
+A disconnected-client test closes the socket before a full stop can reply.
+
+Native idle-console reproduction and replacement-daemon ownership have separate
+[follow-up instructions](stability-handoffs.md).

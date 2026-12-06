@@ -1,19 +1,25 @@
 # Progress
 
-Last updated: 2026-10-06
+Last updated: 2026-12-06
 
 ## Current Status
 
-- Phase: unexpected Windows TUI Escape shutdown
-- State: focused dashboard Escape fix, decoder regressions and matching documentation complete; full normal/race suites pass. Native Windows console smoke remains pending.
-- Scope: prevent ambiguous Escape from stopping the dashboard and its owned environment; preserve modal cancellation and explicit quit behavior. The reported idle-event source remains unconfirmed.
-
+- Phase: worktree and daemon lifecycle stability review
+- State: lifecycle preview, stop, TUI event reading and worktree identity corrections verified on macOS. Windows tests cross-compile. Native idle-console verification and a reproduced daemon ownership race have [Ultra handoffs](docs_contributors/stability-handoffs.md).
 
 ## In Progress
 
 - Verify watch recovery and lifecycle/prompt integration after the rebase; retain upstream native Windows audit and CI-fixture corrections.
 
 ## Completed
+
+- December stability review:
+  - Stop/restart and TUI lifecycle previews preserve running services across adapter rebuilds and plan offline from retained state. Conflicting stop scopes fail before daemon admission. Failed task-stop previews report failure in text and JSON.
+  - Successful full stop finishes daemon shutdown after client disconnect. TUI exit reports failed owned cleanup, and a partial JSONL event survives until its terminating newline.
+  - Instance resolution uses the same canonical absolute identity across relative paths and existing parent aliases, including worktrees created after lookup.
+  - Default compiled terminal regression preserves the original daemon and service across dashboard/help Escape, then confirms both stop on explicit quit. Restoring the previous Escape handler in a disposable copy failed the test at the first key.
+  - Full normal and race suites passed on macOS arm64 with Go 1.27.1. Final test-fixture changes passed three focused race repetitions. Vet, Staticcheck, tidy-diff, CLI/example builds, version JSON, tracked/new source formatting, and Windows amd64 test compilation passed. A disposable adapter passed doctor/run/status JSON smoke. Real Delve was excluded because macOS Developer Tools security is disabled. Optional Docker/Payload E2Es were not run.
+
 
 - Unexpected Windows TUI Escape shutdown protection:
   - dashboard Escape is consumed without exiting or arming shutdown, including repeated/modified events; preserve modal cancellation and explicit q/Ctrl+C quit with existing daemon ownership
@@ -1289,7 +1295,7 @@ Last updated: 2026-10-06
 
 ## Next Steps
 
-- Verify idle operation, repeated Escape, modal cancellation and explicit quit on native Windows PowerShell/IDE terminals.
+- Run the [native Windows and daemon ownership handoffs](docs_contributors/stability-handoffs.md).
 - Review the watch prerequisite recovery correction and confirm it on native Windows/Linux CI and the consuming application's rollback workflow.
 - Confirm the repository repair path diagnostics on the next native CI matrix run.
 - Confirm the PR #25 prompt teardown correction on the next native Windows CI run; the prior daemon fixture cleanup passes in that PR's initial Windows job.
@@ -1305,8 +1311,9 @@ Last updated: 2026-10-06
 
 ## Deferred / Known Gaps
 
+- A TUI that started daemon A can stop daemon B on quit after another client replaces A in the same worktree. A compiled two-client reproduction stopped B’s ready service. See the [ownership handoff](docs_contributors/stability-handoffs.md).
+
 - The initiating source of the reported idle Escape remains unknown. Existing diagnostics observe decoded controls, not native Windows records or parser decisions. Deeper input instrumentation is deferred from this patch; a clean exit does not establish user intent.
-- `stop --preview` and `restart --preview` still use `Ensure` and can refresh an outdated daemon. Preserve offline recovery-preview behavior when separating their daemon admission; this source-review finding remains outside the GitHub feature and needs its own reproduction/regression test.
 - GitHub output replay can delay final CLI draining, while bounded queue overflow defers live updates to final evidence reconciliation. Unregistered or unresolved adapter output producers can leave an explicitly incomplete retained snapshot. Native hosted rendering has not been exercised by this local change.
 - Flush proves a processed observation boundary for declared, metadata-visible inputs and selected-target health; it cannot cover transient/metadata-preserving edits, undeclared dependencies, writes made inside a producer-owned output scope during its execution, or edits after the final scan. Restart/warmup policy blocks require explicit rerun/restart.
 - Execution admission is conservative and cooperative: same-worktree overlap is rejected; finer resource scheduling remains deferred. Active/interrupted run records and logs are protected from completed-only retention and may exceed its bounds. Unresolved orphan/PID-less resources require explicit reconciliation. Current recovery still uses recorded PIDs rather than OS process-birth identities; do not interpret process-exit/lease release as proof that arbitrary external resources stopped.

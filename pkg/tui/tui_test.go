@@ -2109,6 +2109,50 @@ func TestMaybeStopDaemonForTUIOnlyStopsOwnedDaemon(t *testing.T) {
 	}
 }
 
+func TestDashboardReadsOnlyCompletedEventLines(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "events.jsonl")
+	d := &dashboard{eventsPath: path}
+	if err := os.WriteFile(path, []byte("{\"task\":\"one\"}\n{\"task\":\"tw"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.readNewEvents(); len(got) != 1 || got[0].Task != "one" {
+		t.Fatalf("first read: %+v", got)
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.WriteString("o\"}\n")
+	closeErr := f.Close()
+	if err != nil || closeErr != nil {
+		t.Fatalf("append: %v, close: %v", err, closeErr)
+	}
+	if got := d.readNewEvents(); len(got) != 1 || got[0].Task != "two" {
+		t.Fatalf("completed second event: %+v", got)
+	}
+	if got := d.readNewEvents(); len(got) != 0 {
+		t.Fatalf("replayed events: %+v", got)
+	}
+}
+
+func TestTUICleanupFailureIsReportedAfterOrdinaryQuit(t *testing.T) {
+	diagnostics, err := startTUIDiagnostics(t.TempDir(), "failed-stop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { diagnostics.close(diagnostics.recordedFailure()) }()
+	diagnostics.recordExitRequest("quit_binding", 0, "dashboard.handleKeys")
+	previousStop := stopDaemonForTUI
+	stopDaemonForTUI = func(context.Context, *daemon.Client, daemon.Request) error {
+		return context.DeadlineExceeded
+	}
+	t.Cleanup(func() { stopDaemonForTUI = previousStop })
+	_ = maybeStopDaemonForTUI(nil, true, diagnostics)
+	if err := diagnostics.recordedFailure(); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("TUI final result after owned stop timed out = %v", err)
+	}
+}
+
 func TestTUICleanupRecordsRequestAndPreservesFailure(t *testing.T) {
 	diagnostics, err := startTUIDiagnostics(t.TempDir(), "cleanup-failure")
 	if err != nil {

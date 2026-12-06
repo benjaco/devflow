@@ -2836,10 +2836,63 @@ func TestRunWithInvalidCacheKeyManifestReturnsStructuredJSON(t *testing.T) {
 	}
 }
 
+func TestStopRejectsConflictingScopesBeforeDaemonAdmission(t *testing.T) {
+	restore := daemon.SetStartDaemonFuncForTest(func(string, string, string) error {
+		t.Error("ambiguous stop reached daemon startup")
+		return fmt.Errorf("unexpected daemon startup")
+	})
+	t.Cleanup(restore)
+	var stdout, stderr bytes.Buffer
+	app := &App{Stdout: &stdout, Stderr: &stderr}
+	err := app.Run([]string{"stop", "--all", "--task", "svc", "--worktree", t.TempDir(), "--json"})
+	var failure struct{ Error *api.CommandError }
+	if err == nil || json.Unmarshal(stdout.Bytes(), &failure) != nil || failure.Error == nil || failure.Error.Code != "invalid_arguments" {
+		t.Fatalf("ambiguous stop: %v, stdout=%s", err, &stdout)
+	}
+}
+
+func TestOfflineStopPreviewReportsUnknownTask(t *testing.T) {
+	isolateJSONContractState(t)
+	inst, err := instance.Resolve(t.TempDir(), "preview")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, jsonOut := range []bool{false, true} {
+		var stdout, stderr bytes.Buffer
+		app := &App{Stdout: &stdout, Stderr: &stderr}
+		args := []string{"stop", "--preview", "--task", "unknown", "--worktree", inst.Worktree}
+		if jsonOut {
+			args = append(args, "--json")
+		}
+		if err := app.Run(args); err == nil || !strings.Contains(err.Error(), "unknown task") {
+			t.Fatalf("preview with json=%t: %v, stdout=%s", jsonOut, err, &stdout)
+		}
+		if jsonOut {
+			var payload struct {
+				Lifecycle *api.LifecycleResult
+				Error     *api.CommandError
+			}
+			if err := json.Unmarshal(stdout.Bytes(), &payload); err != nil || payload.Error == nil || payload.Lifecycle == nil || payload.Lifecycle.Success || payload.Lifecycle.Error == nil {
+				t.Fatalf("failed preview lost its plan or error: %v, stdout=%s", err, &stdout)
+			}
+		}
+	}
+}
+
 func TestStopCommandStopsTrackedProcess(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	isolateJSONContractState(t)
 	worktree := t.TempDir()
+	restore := daemon.SetStartDaemonFuncForTest(func(root, _, projectName string) error {
+		done := make(chan error, 1)
+		go func() { done <- daemon.Serve(t.Context(), daemon.Options{Worktree: root, Project: projectName}) }()
+		t.Cleanup(func() {
+			if err := <-done; err != nil {
+				t.Error(err)
+			}
+		})
+		return nil
+	})
+	t.Cleanup(restore)
 	inst, err := instance.Resolve(worktree, "test")
 	if err != nil {
 		t.Fatal(err)
@@ -2853,6 +2906,7 @@ func TestStopCommandStopsTrackedProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = handle.Stop() })
 	inst.Processes["svc"] = api.ProcessRef{PID: handle.PID(), StartedAt: time.Now().UTC()}
 	if err := instance.Save(inst); err != nil {
 		t.Fatal(err)
@@ -2875,6 +2929,9 @@ func TestStopCommandStopsTrackedProcess(t *testing.T) {
 	}
 	if strings.Join(preview.Plan.ProcessesToStop, ",") != "svc" || !instance.ProcessAlive(handle.PID()) {
 		t.Fatalf("stop preview changed process state or lost scope: %+v", preview.Plan)
+	}
+	if ref, err := instance.LoadDaemon(worktree, inst.ID); err != nil || ref.PID != 0 {
+		t.Fatalf("offline stop preview started a daemon: %+v, %v", ref, err)
 	}
 	stdout := &bytes.Buffer{}
 	app = &App{Stdout: stdout, Stderr: &bytes.Buffer{}}

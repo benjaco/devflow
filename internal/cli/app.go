@@ -1027,6 +1027,19 @@ func (a *App) internalDaemonCmd(args []string) error {
 	})
 }
 
+func (a *App) callLifecycle(root string, req daemon.Request) (*daemon.Client, daemon.Response, error) {
+	if req.Preview {
+		resp, err := daemon.PreviewLifecycle(a.context(), root, req)
+		return nil, resp, err
+	}
+	client, _, err := daemon.Ensure(a.context(), root, req.Project)
+	if err != nil {
+		return nil, daemon.Response{}, err
+	}
+	resp, err := client.Call(a.context(), req)
+	return client, resp, err
+}
+
 func (a *App) restartCmd(args []string) error {
 	task := ""
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
@@ -1055,16 +1068,11 @@ func (a *App) restartCmd(args []string) error {
 		}
 		task = fs.Arg(0)
 	}
-	root, id, err := resolveInstance(*worktree, *instanceID)
+	root, _, err := resolveInstance(*worktree, *instanceID)
 	if err != nil {
 		return err
 	}
-	_ = id
-	client, _, err := daemon.Ensure(a.context(), root, *projectName)
-	if err != nil {
-		return a.reportResourceConflict(err, *jsonOut)
-	}
-	resp, runErr := client.Call(a.context(), daemon.Request{
+	_, resp, runErr := a.callLifecycle(root, daemon.Request{
 		Action:      daemon.ActionRestart,
 		Project:     *projectName,
 		Task:        task,
@@ -1143,19 +1151,17 @@ func (a *App) stopCmd(args []string) error {
 	if err := a.parseFlags(fs, args); err != nil {
 		return err
 	}
-	if !*all && *task == "" {
+	if *all && *task != "" {
+		return clierror.Wrap(fmt.Errorf("--all and --task are mutually exclusive"), "invalid_arguments", "parsing")
+	}
+	if !*all && strings.TrimSpace(*task) == "" {
 		return clierror.Wrap(fmt.Errorf("usage: devflow stop --task <name> | --all"), "invalid_arguments", "parsing")
 	}
 	root, id, err := resolveInstance(*worktree, *instanceID)
 	if err != nil {
 		return a.reportResourceConflict(err, *jsonOut)
 	}
-	_ = id
-	client, _, err := daemon.Ensure(a.context(), root, "")
-	if err != nil {
-		return a.reportResourceConflict(err, *jsonOut)
-	}
-	resp, err := client.Call(a.context(), daemon.Request{Action: daemon.ActionStop, All: *all, Task: *task, Preview: *preview})
+	client, resp, err := a.callLifecycle(root, daemon.Request{Action: daemon.ActionStop, All: *all, Task: *task, Preview: *preview})
 	if executionconflict.Details(err) != nil {
 		fields := map[string]any{"instanceId": id, "lifecycle": resp.Lifecycle}
 		if resp.Stop != nil {
@@ -1189,7 +1195,7 @@ func (a *App) stopCmd(args []string) error {
 	}
 	if *preview && resp.Lifecycle != nil {
 		writeLifecyclePlanText(a.Stdout, resp.Lifecycle.Plan)
-		return nil
+		return err
 	}
 	_, _ = fmt.Fprintf(a.Stdout, "stopped: %s\n", strings.Join(stopped, ", "))
 	if resp.Lifecycle != nil {

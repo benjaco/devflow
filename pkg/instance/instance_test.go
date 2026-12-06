@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/benjaco/devflow/internal/testutil"
 	"github.com/benjaco/devflow/pkg/api"
 )
 
@@ -26,6 +27,54 @@ func TestResolveSameWorktreeSameInstance(t *testing.T) {
 	}
 	if first.ID != second.ID {
 		t.Fatalf("instance ids differ: %s != %s", first.ID, second.ID)
+	}
+}
+
+func TestRelativeWorktreesKeepDistinctAbsoluteIdentities(t *testing.T) {
+	cache := t.TempDir()
+	t.Setenv("HOME", cache)
+	t.Setenv("XDG_CACHE_HOME", cache)
+	t.Setenv("LOCALAPPDATA", cache)
+	var previousID string
+	for _, root := range []string{t.TempDir(), t.TempDir()} {
+		t.Chdir(root)
+		id, canonical, err := IDForWorktree(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		inst, err := Resolve(".", "relative")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if inst.ID != id || inst.Worktree != canonical || !filepath.IsAbs(inst.Worktree) {
+			t.Fatalf("Resolve(.) = %q in %q, want %q in %q", inst.ID, inst.Worktree, id, canonical)
+		}
+		if previousID == id {
+			t.Fatal("distinct worktrees shared an instance")
+		}
+		previousID = id
+	}
+	items, err := List()
+	if err != nil || len(items) != 2 {
+		t.Fatalf("indexed worktrees: %+v, %v", items, err)
+	}
+}
+
+func TestWorktreeIdentityBeforeCreationResolvesParentAlias(t *testing.T) {
+	root := t.TempDir()
+	alias := filepath.Join(t.TempDir(), "alias")
+	testutil.Symlink(t, root, alias)
+	path := filepath.Join(alias, "new", "worktree")
+	before, beforePath, err := IDForWorktree(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	after, afterPath, err := IDForWorktree(filepath.Join(root, "new", "worktree"))
+	if err != nil || after != before || afterPath != beforePath {
+		t.Fatalf("identity changed after creation: %s (%s) -> %s (%s), %v", before, beforePath, after, afterPath, err)
 	}
 }
 
