@@ -1,12 +1,12 @@
 # Progress
 
-Last updated: 2026-09-18
+Last updated: 2026-10-06
 
 ## Current Status
 
-- Phase: GitHub Actions debug logging
-- State: automatic finite CI debug diagnostics implemented; full normal/race suites and quality gates pass.
-- Scope: automatic verbose diagnostics from the invocation environment; preserve JSON contracts, redaction and execution ownership.
+- Phase: unexpected Windows TUI Escape shutdown
+- State: focused dashboard Escape fix, decoder regressions and matching documentation complete; full normal/race suites pass. Native Windows console smoke remains pending.
+- Scope: prevent ambiguous Escape from stopping the dashboard and its owned environment; preserve modal cancellation and explicit quit behavior. The reported idle-event source remains unconfirmed.
 
 
 ## In Progress
@@ -14,6 +14,12 @@ Last updated: 2026-09-18
 - Verify watch recovery and lifecycle/prompt integration after the rebase; retain upstream native Windows audit and CI-fixture corrections.
 
 ## Completed
+
+- Unexpected Windows TUI Escape shutdown protection:
+  - dashboard Escape is consumed without exiting or arming shutdown, including repeated/modified events; preserve modal cancellation and explicit q/Ctrl+C quit with existing daemon ownership
+  - pinned tcell decoding and virtual-time delayed prefixes, Win32 and nested reports reproduce the unsafe path. Application-loop regressions prove no owned cleanup before explicit quit; stock terminal startup and existing input diagnostics remain in use
+  - full normal/race suites, vet, affected-package Staticcheck, CLI/example builds, version JSON, Windows TUI test compilation and formatting/diff checks pass. Delve is excluded from the test PATH because macOS Developer Tools security is disabled. Evidence: `/tmp/devflow-escape-patch-{full,race,tui}.log`
+  - operator, CLI, architecture and testing docs describe the focused fix; native Windows input provenance remains a separate investigation. See [exit diagnostic verification](docs_contributors/exit-diagnostics-verification.md)
 
 - GitHub Actions step-debug diagnostics:
   - select literal invocation `GITHUB_ACTIONS=true` plus `RUNNER_DEBUG=1`, following GitHub's resolved step-debug/rerun signal rather than raw runner configuration inputs; preserve explicit progress/detail controls and finite JSON/stream contracts
@@ -1283,6 +1289,7 @@ Last updated: 2026-09-18
 
 ## Next Steps
 
+- Verify idle operation, repeated Escape, modal cancellation and explicit quit on native Windows PowerShell/IDE terminals.
 - Review the watch prerequisite recovery correction and confirm it on native Windows/Linux CI and the consuming application's rollback workflow.
 - Confirm the repository repair path diagnostics on the next native CI matrix run.
 - Confirm the PR #25 prompt teardown correction on the next native Windows CI run; the prior daemon fixture cleanup passes in that PR's initial Windows job.
@@ -1298,6 +1305,7 @@ Last updated: 2026-09-18
 
 ## Deferred / Known Gaps
 
+- The initiating source of the reported idle Escape remains unknown. Existing diagnostics observe decoded controls, not native Windows records or parser decisions. Deeper input instrumentation is deferred from this patch; a clean exit does not establish user intent.
 - `stop --preview` and `restart --preview` still use `Ensure` and can refresh an outdated daemon. Preserve offline recovery-preview behavior when separating their daemon admission; this source-review finding remains outside the GitHub feature and needs its own reproduction/regression test.
 - GitHub output replay can delay final CLI draining, while bounded queue overflow defers live updates to final evidence reconciliation. Unregistered or unresolved adapter output producers can leave an explicitly incomplete retained snapshot. Native hosted rendering has not been exercised by this local change.
 - Flush proves a processed observation boundary for declared, metadata-visible inputs and selected-target health; it cannot cover transient/metadata-preserving edits, undeclared dependencies, writes made inside a producer-owned output scope during its execution, or edits after the final scan. Restart/warmup policy blocks require explicit rerun/restart.

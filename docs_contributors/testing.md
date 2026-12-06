@@ -299,7 +299,13 @@ window. See [scope decisions and verification](cache-restore-verification.md).
 
 ## Example/Smoke Coverage
 
-TUI exit-diagnostic regressions run the real application loop with a simulation screen: distinguish Escape, q, library-handled Ctrl+C, and a return without an observed exit key; first consume Escape inside help to prove it is not misreported. Delve failure/restart engine tests do not exercise the native Windows console shared with a live TUI. An unexpected Windows UI exit during restart still requires native reproduction with the terminal/IDE and debugger attachment state recorded.
+TUI exit-diagnostic regressions run the real application loop with a simulation screen: distinguish ignored dashboard Escape, q, library-handled Ctrl+C, and a return without an observed exit key; first consume Escape inside help to prove it is not misreported. Delve failure/restart engine tests do not exercise the native Windows console shared with a live TUI. An unexpected Windows UI exit during restart still requires native reproduction with the terminal/IDE and debugger attachment state recorded.
+
+Escape shutdown regressions use the pinned tcell `InputProcessor` and its timer
+under `testing/synctest`. Cover delayed CSI/SS3 prefixes versus bodies and
+complete/fragmented/nested Win32 reports. Replay decoded events through the
+application and prove no owned cleanup before explicit quit, including repeated
+and modified Escape. Native Windows console behavior remains a separate check.
 
 Exit observations must use stock tcell/tview APIs. Verify decoded controls versus handler decisions, unchanged forwarded events, first-failure preservation and loop-return/cleanup order without recording printable input. Native Windows subprocess tests verify the parent's actual numeric/hex exit observation independently of child output. Daemon tests hold the transition lock to prove the caller/request record is durable before cleanup, with success and failure outcomes correlated. Existing log inspection must remain read-only and keep its JSONL contract. See [focused diagnostic verification](exit-diagnostics-verification.md) for scope and missing upstream boundaries.
 

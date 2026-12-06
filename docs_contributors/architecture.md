@@ -957,6 +957,10 @@ The TUI process owns a separate per-instance diagnostic boundary at `.devflow/lo
 
 Exit observations reuse these logs and the existing Windows bootstrap parent. The TUI observes decoded controls through tview's input capture and backend identity through tcell's public API; neither library's input implementation is copied. The Windows parent records its child's native status independently, and an existing daemon request ID links owned TUI cleanup to caller/stop records in `daemon.log`. Raw console records, decoder internals and failures hidden by the dependency remain unavailable; deeper observation belongs behind an upstream-supported hook. There is no separate diagnostic session store or automatic inference of unexplained termination.
 
+Dashboard Escape is consumed without stopping the application because terminal
+decoding can synthesize it from a delayed prefix. Modal Escape still cancels
+locally; explicit quit retains session-owned daemon cleanup.
+
 Devflow maintains one current API, daemon protocol, and state model. It has no old-state migration, retired launcher discovery, process-command scanning, or supervisor-log parsing. Recovery reconciles current explicitly recorded resources; it does not infer ownership from a process name or log message.
 
 The daemon persists:
@@ -987,7 +991,7 @@ The first usable TUI slice is now implemented as a local terminal console connec
 - task-log producers share `internal/tasklog`: stdout/default stream text is unprefixed and each physical stderr line starts with the reserved `E: ` marker. Interactive prompts persist partial chunks immediately; stream switches within a partial retained line insert a log-only newline to keep the next stream identifiable. Live event payloads and stream fields remain separate; retained CLI/GitHub readers replay the compact text, and failure matching ignores its error marker
 - one-key invalidate-and-rerun from the selected task, without a TUI confirmation modal, by sending a daemon action that invalidates the selected downstream cacheable once-task slice and relaunches the current target
 - prompt popups for interactive confirm, text and select questions emitted by daemon-owned work
-- lifecycle overlays own their input until dismissal: Escape is consumed before global quit handling, Enter executes a confirmed plan once, and closing an overlay restores the prior dashboard pane without changing task selection or viewport
+- lifecycle overlays own their input until dismissal: Escape cancels the overlay, Enter executes a confirmed plan once, and closing an overlay restores the prior dashboard pane without changing task selection or viewport
 - retargeting uses a stable, vertically scrollable target list that marks the active target and shows the complete selected name before opening the existing impact preview
 - in normal mode the middle workspace is responsive: terminals at least 120 columns wide and 24 rows high place the stable task selector on the left and logs on the right, while compact terminals retain the vertical task-over-log layout
 - attention mode places a compact instance box beside the state/name task list in a 4–7-row strip above borderless, full-width logs; target/mode lead the instance details, while paths, DB details, URLs and aggregate counts are hidden. Logs remain visible down to 40×10. The footer retains source/follow/focus context and action status. Reparent existing widgets without changing focus or scroll ownership

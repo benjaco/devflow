@@ -141,7 +141,8 @@ libraries; raw console input and parser internals may remain unavailable.
 Useful TUI keys:
 - `?`: contextual help for the current view
 - `Tab`: switch task-table/log-pane focus
-- `q`: quit
+- `q` / `Ctrl+C`: quit
+- `Escape`: close help or cancel a dialog; ignored on the dashboard, including repeated presses
 - `j` / `k` / arrow keys: move in the focused pane
 - `Home` / `End`: task top/bottom or log beginning/resume-follow, depending on focus
 - `f`: resume live-log following

@@ -613,8 +613,9 @@ func (d *dashboard) handleKeys(event *tcell.EventKey) *tcell.EventKey {
 	logsFocused := d.focusedPane == dashboardPaneLogs
 	switch event.Key() {
 	case tcell.KeyEsc:
-		d.diagnostics.recordExitRequest("decoded_escape", d.inputCause, "dashboard.handleKeys")
-		d.app.Stop()
+		// A terminal parser can synthesize Escape from a delayed sequence.
+		// Only modal cancellation uses it; it must never stop owned services.
+		d.diagnostics.recordEvent("event=dashboard_escape_ignored input=%d", d.inputCause)
 		return nil
 	case tcell.KeyTAB, tcell.KeyBacktab:
 		if logsFocused {
@@ -758,9 +759,7 @@ func (d *dashboard) routeLifecycleOverlayKey(event *tcell.EventKey) bool {
 	case lifecycleOverlayPlan:
 		switch event.Key() {
 		case tcell.KeyEsc:
-			// Capture that the event belongs to the overlay before removing it.
-			// Otherwise the same Escape can observe the dashboard after the modal
-			// disappears and fall through to the global quit command.
+			// Consume before changing pages so the key never reaches the restored pane.
 			d.closeLifecycleOverlay("[yellow]lifecycle action canceled")
 			return true
 		}
@@ -803,7 +802,8 @@ func (d *dashboard) openHelp() {
 			"[yellow]Logs[-]        running logs open at the tail; Page Up/up pauses; End/f resumes; o loads older retained lines.",
 			"[yellow]Actions[-]     r reruns the selected scope immediately; t previews retarget scope; m creates a migration for the selected task.",
 			"[yellow]Views[-]       l switches task/daemon log; d opens database details.",
-			"[yellow]Quit[-]        q or Escape closes the UI; a pre-existing detached run remains active.",
+			"[yellow]Quit[-]        q or Ctrl+C closes the UI; a pre-existing detached run remains active.",
+			"[yellow]Escape[-]      closes dialogs or help; does nothing on the dashboard.",
 			"",
 			"Press Escape, ? or q to close help.",
 		}, "\n"))

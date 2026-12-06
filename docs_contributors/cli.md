@@ -690,6 +690,11 @@ The operator console includes:
 
 Daemon ownership is session-scoped. If `devflow tui` or bare `devflow` has to start the daemon for that TUI session, quitting the TUI sends `stop --all` through the daemon so services, managed databases, and the daemon exit together. If the daemon already existed before the TUI connected, quitting closes only the UI and, after terminal restoration, prints the exact status and stop commands for the still-active instance.
 
+Dashboard quit bindings are `q` and `Ctrl+C`. Escape cancels an open dialog or
+closes help; on the dashboard it is ignored and logged as
+`dashboard_escape_ignored`. Repeated or modified Escape never arms shutdown or
+triggers owned-daemon cleanup.
+
 TUI startup creates/appends the owner-only per-instance `tui.log` before terminal initialization. Panics on the application goroutine are caught after tview finalizes the screen; Devflow records the panic and stack and returns a concise error containing the log path. Every Devflow-owned TUI background worker uses the same recovery boundary, records the first panic, and stops the application so the terminal can be restored. Go fatal output and panics in dependency-owned goroutines, which cannot be recovered by those boundaries, are duplicated directly to the same file by the runtime crash-output hook. Normal application errors are also retained there.
 
 TUI executions explicitly select headless waiting. The TUI restores pending prompt metadata when reconnecting, keeps an open dialog while parallel requests queue, and responds through the same run/task/attempt-bound protocol as `prompts respond`. It never echoes submitted answer values into its status log.

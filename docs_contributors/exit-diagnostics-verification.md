@@ -22,8 +22,12 @@ does not verify Windows exit status or console interruption.
 Focused regressions should establish:
 
 - Decoded Escape/Ctrl+C and the handler's decision are separate observations.
-  Modal-consumed Escape does not become an application exit. Printable input
+  Dashboard Escape is ignored, including repeated/modified events; modal Escape
+  still cancels locally. Neither produces an application exit. Printable input
   and prompt answers are excluded; `q` is recorded only as an executed binding.
+- The pinned tcell processor's real timer runs under virtual time. A delayed
+  lone ESC prefix, complete/fragmented Win32 Escape reports and nested reports
+  cannot stop the dashboard or call owned cleanup. Explicit quit still does.
 - Backend identity comes from public tcell APIs. Application-loop return is
   recorded before owned cleanup, with no claim about user intent.
 - The initiating failure survives later cleanup. Existing panic/runtime crash
@@ -38,10 +42,34 @@ Focused regressions should establish:
 
 For an interactive smoke, use the harmless
 [existing demo](../examples/github-actions/README.md) in a disposable directory.
-Launch bare `devflow` there. Open help, press Escape and verify the TUI remains
-active, then quit with `q`.
+Launch bare `devflow` there. Leave it idle, press Escape repeatedly on the
+dashboard, then open help and use Escape to close it. Verify the dashboard and
+services remain active throughout, then quit with `q`.
 Inspect both logs and confirm only the fixture-owned daemon stops. Compare IDE
 terminals with Windows Terminal/PowerShell when investigating native behavior.
+
+## Delayed Escape investigation (2026-10-05)
+
+The pinned [tcell v2.13.10 input processor](https://github.com/gdamore/tcell/blob/v2.13.10/input.go)
+can emit Escape after a lone ESC prefix waits past its 50 ms expiry/60 ms timer.
+A delay after `ESC [` or `ESC O` does not itself trigger that callback. Complete
+Win32 Escape reports and nested reports are separate paths covered by the tests.
+
+The regression uses tcell's actual decoder under virtual time, then replays its
+events through the application loop. It failed before the fix by reaching owned
+cleanup. Dashboard Escape is now ignored, including repeated/modified events;
+modal cancellation and explicit quit retain their existing behavior.
+
+The original idle input source remains unconfirmed. This patch retains stock
+terminal startup and existing decoded-control diagnostics; deeper input
+instrumentation is deferred. Native Windows console/IDE verification remains a
+separate check.
+
+The reduced patch passes full normal/race suites on macOS arm64 / Go 1.27.1,
+with Delve excluded from the test PATH because Developer Tools security is
+disabled. Vet, affected-package Staticcheck, CLI/example builds, version JSON,
+Windows TUI test compilation and formatting/diff checks pass. Evidence:
+`/tmp/devflow-escape-patch-{full,race,tui}.log`.
 
 ## Limits
 

@@ -443,7 +443,6 @@ func TestApplicationExitDiagnosticsDistinguishKeysFromReturn(t *testing.T) {
 		key  tcell.Key
 		r    rune
 	}{
-		{"decoded_escape", tcell.KeyEsc, 0},
 		{"quit_binding", tcell.KeyRune, 'q'},
 		{"decoded_ctrl_c", tcell.KeyCtrlC, 0},
 		{"application_returned", 0, 0},
@@ -469,6 +468,7 @@ func TestApplicationExitDiagnosticsDistinguishKeysFromReturn(t *testing.T) {
 			// Consumed help keys must not leave a false exit request behind.
 			screen.postKey(t, tcell.KeyRune, '?')
 			screen.postKey(t, tcell.KeyEsc, 0)
+			screen.postKey(t, tcell.KeyEsc, 0) // Dashboard Escape is also consumed.
 			if tc.name == "application_returned" {
 				d.app.QueueUpdate(func() { d.app.Stop() })
 			} else {
@@ -500,6 +500,9 @@ func TestApplicationExitDiagnosticsDistinguishKeysFromReturn(t *testing.T) {
 				t.Fatalf("incorrect exit requests: %s", data)
 			}
 			text := string(data)
+			if strings.Count(text, "event=dashboard_escape_ignored") != 1 {
+				t.Fatalf("dashboard Escape was not recorded as ignored: %s", text)
+			}
 			if strings.Count(text, "event=terminal_initialized") != 1 || !strings.Contains(text, "raw_input=unavailable") {
 				t.Fatalf("missing stock terminal boundary: %s", text)
 			}
