@@ -224,7 +224,7 @@ func TestEnsureSerializesDaemonStartup(t *testing.T) {
 		daemons.Wait()
 	}()
 	var starts atomic.Int32
-	restore := SetStartDaemonFuncForTest(func(worktree, instanceID, projectName string) error {
+	restore := SetStartDaemonFuncForTest(func(worktree, instanceID, projectName, launchID string) error {
 		if starts.Add(1) > 1 {
 			return nil
 		}
@@ -232,6 +232,7 @@ func TestEnsureSerializesDaemonStartup(t *testing.T) {
 		go func() {
 			defer daemons.Done()
 			if err := Serve(ctx, Options{
+				LaunchID: launchID,
 				Worktree: worktree,
 				Project:  projectName,
 				LogPath:  filepath.Join(worktree, ".devflow", "logs", instanceID, "daemon.log"),
@@ -281,12 +282,13 @@ func TestEnsureCreatesMissingDaemonLogForLiveDaemon(t *testing.T) {
 		daemons.Wait()
 	}()
 	var starts atomic.Int32
-	restore := SetStartDaemonFuncForTest(func(worktree, instanceID, projectName string) error {
+	restore := SetStartDaemonFuncForTest(func(worktree, instanceID, projectName, launchID string) error {
 		starts.Add(1)
 		daemons.Add(1)
 		go func() {
 			defer daemons.Done()
 			if err := Serve(ctx, Options{
+				LaunchID: launchID,
 				Worktree: worktree,
 				Project:  projectName,
 				LogPath:  filepath.Join(worktree, ".devflow", "logs", instanceID, "daemon.log"),

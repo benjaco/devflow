@@ -257,10 +257,10 @@ func TestExampleProjectFlushSettlesWatchChange(t *testing.T) {
 	t.Setenv("DEVFLOW_EXAMPLE_FAKE_DB", "1")
 	worktree := seededWorktree(t)
 	daemonCtx, cancelDaemon := context.WithCancel(context.Background())
-	restoreDaemonStart := daemon.SetStartDaemonFuncForTest(func(worktree, instanceID, projectName string) error {
+	restoreDaemonStart := daemon.SetStartDaemonFuncForTest(func(worktree, instanceID, projectName, launchID string) error {
 		logPath := filepath.Join(worktree, ".devflow", "logs", instanceID, "daemon.log")
 		go func() {
-			_ = daemon.Serve(daemonCtx, daemon.Options{Worktree: worktree, Project: projectName, LogPath: logPath})
+			_ = daemon.Serve(daemonCtx, daemon.Options{LaunchID: launchID, Worktree: worktree, Project: projectName, LogPath: logPath})
 		}()
 		return nil
 	})

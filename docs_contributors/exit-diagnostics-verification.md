@@ -35,8 +35,9 @@ Focused regressions should establish:
 - Windows bootstrap retains the actual child status, including unsigned decimal
   and hex, and separately records parent cancellation/control/termination.
   Output ownership and native exit behavior remain unchanged.
-- The TUI's stop request ID connects to the daemon's caller/request record before
-  blocking cleanup; cleanup and shutdown outcomes retain that ID.
+- For a matching daemon, the TUI's stop request ID connects the caller record,
+  cleanup outcome and shutdown. A replacement returns before cleanup admission.
+  The old dashboard records `daemon_cleanup_skipped` with that request ID.
 - Diagnostic-log inspection changes no services or retained evidence and keeps
   the existing JSONL output contract.
 

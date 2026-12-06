@@ -945,7 +945,9 @@ Lifecycle previews query the live daemon directly. If the socket is missing or r
 
 Daemon startup is serialized by a per-instance file lock under worktree state so concurrent CLI/TUI commands cannot start competing daemons for the same worktree.
 
-TUI daemon ownership is explicit. If bare `devflow` or `devflow tui` creates the daemon for that TUI session, TUI exit sends the normal all-work stop request so active services, managed databases, and the daemon shut down together. If the TUI connects to a daemon that already existed, TUI exit only disconnects the UI. A second client can replace a daemon while the original TUI stays open. In that case the old TUI can stop the replacement on quit. See the [ownership reproduction](stability-handoffs.md).
+Each daemon launch has an immutable random ID. The starter retains it only after the child echoes it on the worktree socket. Bare launch passes this same client into the dashboard. Attaching to a running daemon grants no shutdown ownership. On quit, the receiving daemon checks the ID before entering full cleanup. A mismatch leaves the watch, execution lease and listener intact. Explicit operator stop-all addresses whichever daemon currently serves the worktree.
+
+The launcher lock serializes startup decisions. The child holds a separate lock across socket publication and final listener close, and publishes its own PID. A committed full stop finishes shutdown even if the caller disconnects during the response acknowledgement.
 
 An action that resumes the previous detached target preserves that live target's
 headless prompt policy. The foreground action's policy, deadline, cancellation

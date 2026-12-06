@@ -311,7 +311,7 @@ func TestDaemonContentionPreservesExecutionState(t *testing.T) {
 		{Action: ActionWatch, Project: name, Target: "up"},
 		{Action: ActionFlush, Project: name, Target: "up", TimeoutMs: 100},
 		{Action: ActionRunAction, Project: name, ActionID: "change", Inputs: map[string]string{"value": "temporary"}},
-		{Action: ActionStop, All: true},
+		{Action: ActionStop, All: true, MatchDaemon: anyDaemon},
 	} {
 		resp := s.handleRequest(context.Background(), req)
 		if resp.OK || resp.Error == nil || resp.Error.Code != "resource_conflict" || resp.ResourceConflict == nil || resp.ResourceConflict.Target != "external" {
@@ -363,7 +363,7 @@ func TestStopAllRecoveryRefusesUnconfirmedResources(t *testing.T) {
 				t.Fatal(err)
 			}
 			s := &Server{worktree: worktree, instanceID: inst.ID}
-			resp := s.handleRequest(context.Background(), Request{Action: ActionStop, All: true})
+			resp := s.handleRequest(context.Background(), Request{Action: ActionStop, All: true, MatchDaemon: anyDaemon})
 			if resp.OK || resp.Error == nil || resp.Error.Code != "resource_conflict" || resp.ResourceConflict == nil || !resp.ResourceConflict.RecoveryRequired {
 				t.Fatalf("uncertain orphan resource was treated as stopped: %+v", resp)
 			}
@@ -418,7 +418,7 @@ func TestStopExistingDaemonFailurePreservesSocket(t *testing.T) {
 	client := &Client{socketPath: socketPath}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	if err := stopExistingDaemon(ctx, t.TempDir(), "unused", client); err == nil {
+	if err := stopExistingDaemon(ctx, client); err == nil {
 		t.Fatal("failed stop incorrectly allowed daemon replacement")
 	}
 	if err := client.Ping(ctx); err != nil {
@@ -438,7 +438,7 @@ func TestStopAllWithoutMarkerPreservesUnknownResource(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := &Server{worktree: worktree, instanceID: inst.ID}
-	resp := s.handleRequest(context.Background(), Request{Action: ActionStop, All: true})
+	resp := s.handleRequest(context.Background(), Request{Action: ActionStop, All: true, MatchDaemon: anyDaemon})
 	if resp.OK || resp.Error == nil || resp.Error.Code != "resource_conflict" {
 		t.Errorf("stop-all claimed unknown resource stopped: %+v", resp)
 	}

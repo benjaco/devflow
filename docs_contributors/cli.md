@@ -125,7 +125,7 @@ Running bare `devflow` now acts as the default operator entry path:
 - ensures the per-worktree daemon is running
 - if no daemon-owned watch loop is active for that target, starts the default target in daemon-owned watch mode
 - opens the TUI for the current worktree
-- if this bare TUI launch created the daemon, quitting the TUI stops active daemon-owned work with the normal `stop --all` path and shuts the daemon down; reconnecting to an already-running daemon leaves it alive on quit
+- on quit, stops the daemon and its work only when the launch still owns that daemon
 
 There is currently no built-in adapter fallback. Missing `devflow.project.go` is a hard error.
 
@@ -690,7 +690,7 @@ The operator console includes:
 - popup confirm and text prompts for interactive tasks that emit `interaction_requested` events
 - primary live refresh from the daemon event subscription, with the persisted event stream at `.devflow/state/instances/<instance-id>/events.jsonl` as fallback
 
-Daemon ownership is session-scoped. If `devflow tui` or bare `devflow` has to start the daemon for that TUI session, quitting the TUI sends `stop --all` through the daemon so services, managed databases, and the daemon exit together. If the daemon already existed before the TUI connected, quitting closes only the UI and, after terminal restoration, prints the exact status and stop commands for the still-active instance.
+Both `devflow tui` and bare `devflow` retain ownership of the specific daemon they start. On quit, a matching daemon performs full cleanup of its services and managed databases before shutting down. A replacement daemon ignores the old dashboard’s cleanup request and keeps its watch running. Quitting a dashboard attached to an existing detached watch prints its status and stop commands after restoring the terminal. An explicit `devflow stop --all` applies to the current worktree daemon.
 
 Dashboard quit bindings are `q` and `Ctrl+C`. Escape cancels an open dialog or
 closes help; on the dashboard it is ignored and logged as

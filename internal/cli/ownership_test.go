@@ -57,7 +57,7 @@ func (*ownershipCLIProject) Targets() []project.Target {
 func TestCIOwnershipConflictIsStructuredAndPreservesActiveEvidence(t *testing.T) {
 	f := newCLIOwnershipFixture(t)
 	var daemonStarts atomic.Int32
-	restore := daemon.SetStartDaemonFuncForTest(func(string, string, string) error {
+	restore := daemon.SetStartDaemonFuncForTest(func(string, string, string, string) error {
 		daemonStarts.Add(1)
 		return errors.New("direct CI must not start a daemon")
 	})
@@ -116,7 +116,7 @@ func TestDaemonAdmissionOwnershipErrorsAreStructured(t *testing.T) {
 	} {
 		t.Run(command[0]+fmt.Sprint(command[2:]), func(t *testing.T) {
 			f := newCLIOwnershipFixture(t)
-			restore := daemon.SetStartDaemonFuncForTest(func(worktree, _, _ string) error {
+			restore := daemon.SetStartDaemonFuncForTest(func(worktree, _, _, launchID string) error {
 				lease, err := execution.Acquire(worktree, execution.Owner{Target: "verify", Kind: "daemon"})
 				if err == nil {
 					_ = lease.Release()

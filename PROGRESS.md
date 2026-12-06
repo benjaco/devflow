@@ -5,13 +5,18 @@ Last updated: 2026-12-06
 ## Current Status
 
 - Phase: worktree and daemon lifecycle stability review
-- State: lifecycle preview, stop, TUI event reading and worktree identity corrections verified on macOS. Windows tests cross-compile. Native idle-console verification and a reproduced daemon ownership race have [Ultra handoffs](docs_contributors/stability-handoffs.md).
+- State: lifecycle preview, stop, TUI event reading and worktree identity corrections verified on macOS. Windows tests cross-compile. The dashboard ownership regression is fixed. The [idle-console investigation](docs_contributors/stability-handoffs.md#windows-idle-dashboard-exit) still needs a native Windows terminal.
 
 ## In Progress
 
 - Verify watch recovery and lifecycle/prompt integration after the rebase; retain upstream native Windows audit and CI-fixture corrections.
 
 ## Completed
+
+- Fixed dashboard shutdown after another client replaces its daemon. The initial two-client test stopped the replacement service on quit. The starter now verifies the child's launch ID and the receiving daemon checks it before admitting cleanup.
+  - Verified replacement after an adapter rebuild and after a same-binary restart. In both cases the same ready service, daemon and watch lease survived quit. Normal owned shutdown and detached watch attachment also passed.
+  - Normal and race suites, vet, Staticcheck, module and formatting checks, CLI/example builds, version JSON, and Windows amd64 cross-compilation passed on macOS. The terminal and protocol cases each passed three focused race repetitions. Real Delve and opt-in Docker/Payload E2Es were excluded. Native Windows execution remains pending.
+  - One preparatory explicit stop timed out under concurrent test load before the replacement started. Six focused repeats passed. See the [stop timeout follow-up](docs_contributors/stability-handoffs.md#explicit-stop-timeout-during-replacement-setup).
 
 - December stability review:
   - Stop/restart and TUI lifecycle previews preserve running services across adapter rebuilds and plan offline from retained state. Conflicting stop scopes fail before daemon admission. Failed task-stop previews report failure in text and JSON.
@@ -1295,7 +1300,7 @@ Last updated: 2026-12-06
 
 ## Next Steps
 
-- Run the [native Windows and daemon ownership handoffs](docs_contributors/stability-handoffs.md).
+- Run the dashboard ownership regressions on native Windows and investigate the [idle-console report](docs_contributors/stability-handoffs.md#windows-idle-dashboard-exit).
 - Review the watch prerequisite recovery correction and confirm it on native Windows/Linux CI and the consuming application's rollback workflow.
 - Confirm the repository repair path diagnostics on the next native CI matrix run.
 - Confirm the PR #25 prompt teardown correction on the next native Windows CI run; the prior daemon fixture cleanup passes in that PR's initial Windows job.
@@ -1310,8 +1315,6 @@ Last updated: 2026-12-06
 - Add binary artifacts, npm/Homebrew/Scoop installers, or richer update channels later only if Go install stops being enough
 
 ## Deferred / Known Gaps
-
-- A TUI that started daemon A can stop daemon B on quit after another client replaces A in the same worktree. A compiled two-client reproduction stopped B’s ready service. See the [ownership handoff](docs_contributors/stability-handoffs.md).
 
 - The initiating source of the reported idle Escape remains unknown. Existing diagnostics observe decoded controls, not native Windows records or parser decisions. Deeper input instrumentation is deferred from this patch; a clean exit does not establish user intent.
 - GitHub output replay can delay final CLI draining, while bounded queue overflow defers live updates to final evidence reconciliation. Unregistered or unresolved adapter output producers can leave an explicitly incomplete retained snapshot. Native hosted rendering has not been exercised by this local change.

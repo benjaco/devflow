@@ -485,10 +485,10 @@ func (validationCLIProject) Targets() []project.Target {
 }
 
 func init() {
-	daemon.SetStartDaemonFuncForTest(func(worktree, instanceID, projectName string) error {
+	daemon.SetStartDaemonFuncForTest(func(worktree, instanceID, projectName, launchID string) error {
 		logPath := filepath.Join(worktree, ".devflow", "logs", instanceID, "daemon.log")
 		go func() {
-			_ = daemon.Serve(context.Background(), daemon.Options{Worktree: worktree, Project: projectName, LogPath: logPath})
+			_ = daemon.Serve(context.Background(), daemon.Options{LaunchID: launchID, Worktree: worktree, Project: projectName, LogPath: logPath})
 		}()
 		return nil
 	})
@@ -2076,7 +2076,7 @@ func TestStatusDoesNotStartDaemon(t *testing.T) {
 		t.Fatal(err)
 	}
 	starts := 0
-	restore := daemon.SetStartDaemonFuncForTest(func(worktree, instanceID, projectName string) error {
+	restore := daemon.SetStartDaemonFuncForTest(func(worktree, instanceID, projectName, launchID string) error {
 		starts++
 		return fmt.Errorf("status should not start daemon")
 	})
@@ -2837,7 +2837,7 @@ func TestRunWithInvalidCacheKeyManifestReturnsStructuredJSON(t *testing.T) {
 }
 
 func TestStopRejectsConflictingScopesBeforeDaemonAdmission(t *testing.T) {
-	restore := daemon.SetStartDaemonFuncForTest(func(string, string, string) error {
+	restore := daemon.SetStartDaemonFuncForTest(func(string, string, string, string) error {
 		t.Error("ambiguous stop reached daemon startup")
 		return fmt.Errorf("unexpected daemon startup")
 	})
@@ -2882,9 +2882,11 @@ func TestOfflineStopPreviewReportsUnknownTask(t *testing.T) {
 func TestStopCommandStopsTrackedProcess(t *testing.T) {
 	isolateJSONContractState(t)
 	worktree := t.TempDir()
-	restore := daemon.SetStartDaemonFuncForTest(func(root, _, projectName string) error {
+	restore := daemon.SetStartDaemonFuncForTest(func(root, _, projectName, launchID string) error {
 		done := make(chan error, 1)
-		go func() { done <- daemon.Serve(t.Context(), daemon.Options{Worktree: root, Project: projectName}) }()
+		go func() {
+			done <- daemon.Serve(t.Context(), daemon.Options{LaunchID: launchID, Worktree: root, Project: projectName})
+		}()
 		t.Cleanup(func() {
 			if err := <-done; err != nil {
 				t.Error(err)

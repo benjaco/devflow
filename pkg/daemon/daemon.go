@@ -3,6 +3,7 @@ package daemon
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -40,6 +41,7 @@ const (
 	ActionWatch      Action = "watch"
 	ActionFlush      Action = "flush"
 	ActionStop       Action = "stop"
+	actionStopOwned  Action = "stop_owned"
 	ActionStatus     Action = "status"
 	ActionSubscribe  Action = "subscribe"
 	ActionRestart    Action = "restart"
@@ -47,6 +49,12 @@ const (
 	ActionRetarget   Action = "retarget"
 	ActionRunAction  Action = "action_run"
 )
+
+// Full stops name their daemon scope on the wire. Explicit operator and
+// replacement requests may stop any generation at this worktree socket.
+const anyDaemon = "*"
+
+const daemonStartTimeout = 5 * time.Second
 
 type Request struct {
 	ID           string             `json:"id,omitempty"`
@@ -62,6 +70,7 @@ type Request struct {
 	Headless     api.HeadlessPolicy `json:"headless,omitempty"`
 	Task         string             `json:"task,omitempty"`
 	All          bool               `json:"all,omitempty"`
+	MatchDaemon  string             `json:"matchDaemon,omitempty"`
 	Upstream     bool               `json:"upstream,omitempty"`
 	Downstream   bool               `json:"downstream,omitempty"`
 	Env          map[string]string  `json:"env,omitempty"`
@@ -75,6 +84,7 @@ type Request struct {
 type Response struct {
 	ID               string                `json:"id,omitempty"`
 	OK               bool                  `json:"ok"`
+	LaunchID         string                `json:"launchId,omitempty"`
 	Error            *api.CommandError     `json:"error,omitempty"`
 	ResourceConflict *api.ResourceConflict `json:"resourceConflict,omitempty"`
 	Started          *StartResult          `json:"started,omitempty"`
@@ -84,6 +94,8 @@ type Response struct {
 	Status           *api.StatusResult     `json:"status,omitempty"`
 	ActionResult     *ActionRunResult      `json:"actionResult,omitempty"`
 	Lifecycle        *api.LifecycleResult  `json:"lifecycle,omitempty"`
+
+	shutdownAfterReply bool
 }
 
 type StartResult struct {
@@ -131,12 +143,14 @@ const (
 )
 
 type Options struct {
+	LaunchID string
 	Worktree string
 	Project  string
 	LogPath  string
 }
 
 type Server struct {
+	launchID    string
 	worktree    string
 	instanceID  string
 	projectName string
@@ -176,9 +190,10 @@ type activeRun struct {
 }
 
 type Client struct {
-	worktree   string
-	instanceID string
-	socketPath string
+	ownedLaunchID string
+	worktree      string
+	instanceID    string
+	socketPath    string
 }
 
 var (
@@ -186,7 +201,7 @@ var (
 	skipDaemonBinaryCheckForTest bool
 )
 
-func SetStartDaemonFuncForTest(fn func(worktree, instanceID, projectName string) error) func() {
+func SetStartDaemonFuncForTest(fn func(worktree, instanceID, projectName, launchID string) error) func() {
 	previous := startDaemonForEnsure
 	previousSkip := skipDaemonBinaryCheckForTest
 	if fn == nil {
@@ -213,6 +228,15 @@ func Serve(ctx context.Context, opts Options) error {
 	if err != nil {
 		return err
 	}
+	// A delayed starter must never unlink another live daemon's socket. The
+	// launcher lock covers Ensure, while this lock covers the listener itself.
+	lockCtx, cancelLock := context.WithTimeout(ctx, daemonStartTimeout)
+	listenerLock, err := lock.AcquireContext(lockCtx, filepath.Join(filepath.Dir(daemonLockPath(root, id)), "listener.lock"))
+	cancelLock()
+	if err != nil {
+		return err
+	}
+	defer listenerLock.Release()
 	if err := os.Remove(socketPath); err != nil && !os.IsNotExist(err) {
 		return err
 	}
@@ -226,18 +250,18 @@ func Serve(ctx context.Context, opts Options) error {
 	if err := os.MkdirAll(filepath.Dir(logPath), 0o755); err != nil {
 		return err
 	}
-	inst := &api.Instance{ID: id, Worktree: root}
-	if err := instance.RecordDaemon(inst, os.Getpid(), logPath); err != nil {
-		return err
-	}
 	listener, err := net.Listen("unix", socketPath)
 	if err != nil {
 		return err
 	}
 	defer listener.Close()
-	defer os.Remove(socketPath)
+	inst := &api.Instance{ID: id, Worktree: root}
+	if err := instance.RecordDaemon(inst, os.Getpid(), logPath); err != nil {
+		return err
+	}
 
 	s := &Server{
+		launchID:    opts.LaunchID,
 		worktree:    root,
 		instanceID:  id,
 		projectName: strings.TrimSpace(opts.Project),
@@ -298,31 +322,38 @@ func Ensure(ctx context.Context, worktree, projectName string) (outClient *Clien
 			_ = ensureDaemonLog(root, id)
 			return client, false, nil
 		}
-		if err := stopExistingDaemon(ctx, root, id, client); err != nil {
+		if err := stopExistingDaemon(ctx, client); err != nil {
 			return nil, false, err
 		}
+	} else if !daemonListenerAbsent(err) {
+		return nil, false, err
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, false, err
 	}
-	if err := startDaemonForEnsure(root, id, projectName); err != nil {
+	launchID := rand.Text()
+	if err := startDaemonForEnsure(root, id, projectName, launchID); err != nil {
 		return nil, false, err
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if err := client.Ping(ctx); err == nil {
+	startCtx, cancel := context.WithTimeout(ctx, daemonStartTimeout)
+	defer cancel()
+	for {
+		if reply, err := client.Call(startCtx, Request{Action: ActionPing}); err == nil {
+			if reply.LaunchID != launchID {
+				return nil, false, fmt.Errorf("a different daemon answered the startup handshake for %s", root)
+			}
+			client.ownedLaunchID = launchID
 			return client, true, nil
 		}
 		select {
-		case <-ctx.Done():
-			return nil, false, ctx.Err()
+		case <-startCtx.Done():
+			return nil, false, fmt.Errorf("waiting for daemon startup in %s: %w", root, startCtx.Err())
 		case <-time.After(50 * time.Millisecond):
 		}
 	}
-	return nil, false, fmt.Errorf("timed out waiting for devflow daemon for %s", root)
 }
 
-func stopExistingDaemon(ctx context.Context, worktree, instanceID string, client *Client) error {
+func stopExistingDaemon(ctx context.Context, client *Client) error {
 	callCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
 	if _, err := client.Call(callCtx, Request{Action: ActionStop, All: true}); err != nil {
@@ -336,8 +367,8 @@ func stopExistingDaemon(ctx context.Context, worktree, instanceID string, client
 		pingCtx, pingCancel := context.WithTimeout(ctx, 200*time.Millisecond)
 		err := client.Ping(pingCtx)
 		pingCancel()
-		if err != nil && ctx.Err() == nil {
-			return nil
+		if daemonListenerAbsent(err) {
+			return ctx.Err()
 		}
 		select {
 		case <-ctx.Done():
@@ -375,9 +406,7 @@ func PreviewLifecycle(ctx context.Context, worktree string, req Request) (Respon
 		return Response{}, clierror.Wrap(err, "daemon_unavailable", "transport")
 	}
 	resp, err := client.Call(ctx, req)
-	var op *net.OpError
-	offline := errors.Is(err, os.ErrNotExist) || errors.Is(err, connectionRefused)
-	if !offline || !errors.As(err, &op) || op.Op != "dial" {
+	if !daemonListenerAbsent(err) {
 		return resp, err
 	}
 	if err := ctx.Err(); err != nil {
@@ -393,6 +422,31 @@ func PreviewLifecycle(ctx context.Context, worktree string, req Request) (Respon
 	return resp, nil
 }
 
+func daemonListenerAbsent(err error) bool {
+	var op *net.OpError
+	return errors.As(err, &op) && op.Op == "dial" && (errors.Is(err, os.ErrNotExist) || errors.Is(err, connectionRefused))
+}
+
+// InstanceID identifies the worktree this client addresses.
+func (c *Client) InstanceID() string {
+	return c.instanceID
+}
+
+// OwnsDaemon reports whether this client launched and verified its generation.
+func (c *Client) OwnsDaemon() bool {
+	return c != nil && c.ownedLaunchID != ""
+}
+
+// StopOwned returns false without changing a replacement daemon. Use a distinct
+// action so an older daemon cannot interpret this as an unconditional stop.
+func (c *Client) StopOwned(ctx context.Context, requestID string) (bool, error) {
+	if !c.OwnsDaemon() {
+		return false, fmt.Errorf("client did not start a daemon")
+	}
+	resp, err := c.Call(ctx, Request{ID: requestID, Action: actionStopOwned, MatchDaemon: c.ownedLaunchID})
+	return resp.OK && resp.Stop != nil, err
+}
+
 func (c *Client) Ping(ctx context.Context) error {
 	_, err := c.Call(ctx, Request{Action: ActionPing})
 	return err
@@ -404,6 +458,9 @@ func (c *Client) Call(ctx context.Context, req Request, onEvent ...func(api.Even
 		req.ID = requestID()
 	}
 	req.CallerPID = os.Getpid()
+	if req.Action == ActionStop && req.All && !req.Preview {
+		req.MatchDaemon = anyDaemon
+	}
 	dialer := net.Dialer{}
 	conn, err := dialer.DialContext(ctx, "unix", c.socketPath)
 	if err != nil {
@@ -505,8 +562,7 @@ func (c *Client) Subscribe(ctx context.Context, onEvent func(api.Event)) error {
 	}
 }
 
-func startDaemonProcess(worktree, instanceID, projectName string) error {
-	inst := &api.Instance{ID: instanceID, Worktree: worktree}
+func startDaemonProcess(worktree, instanceID, projectName, launchID string) error {
 	executable, err := daemonExecutable(worktree)
 	if err != nil {
 		return err
@@ -524,7 +580,7 @@ func startDaemonProcess(worktree, instanceID, projectName string) error {
 		return err
 	}
 	defer logFile.Close()
-	cmd := exec.Command(executable, "__internal_daemon", "--worktree", worktree, "--project", projectName, "--log-path", logPath)
+	cmd := exec.Command(executable, "__internal_daemon", "--launch-id", launchID, "--worktree", worktree, "--project", projectName, "--log-path", logPath)
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
 	cmd.Dir = worktree
@@ -532,7 +588,8 @@ func startDaemonProcess(worktree, instanceID, projectName string) error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	return instance.RecordDaemon(inst, cmd.Process.Pid, logPath)
+	go func() { _ = cmd.Wait() }()
+	return nil
 }
 
 func daemonExecutable(worktree string) (string, error) {
@@ -541,10 +598,17 @@ func daemonExecutable(worktree string) (string, error) {
 		return "", err
 	}
 	target := daemonExecutablePath(worktree)
-	if err := fsutil.CopyFile(current, target); err != nil {
+	// Ensure serializes staging. Windows may briefly retain the previous
+	// executable after its listener disappears, so publish with sharing retries.
+	staged := target + ".next"
+	defer os.Remove(staged)
+	if err := fsutil.CopyFile(current, staged); err != nil {
 		return "", err
 	}
-	if err := os.Chmod(target, 0o755); err != nil {
+	if err := os.Chmod(staged, 0o755); err != nil {
+		return "", err
+	}
+	if err := fsutil.ReplaceFile(staged, target); err != nil {
 		return "", err
 	}
 	return target, nil
@@ -718,7 +782,7 @@ func (s *Server) handleConn(ctx context.Context, conn net.Conn) {
 	}
 	// Once stop-all succeeds the daemon owns shutdown, even if the caller
 	// disconnects before receiving the result.
-	if req.Action == ActionStop && req.All && !req.Preview && resp.OK {
+	if resp.shutdownAfterReply {
 		s.requestShutdown(req)
 	}
 }
@@ -761,6 +825,7 @@ func (s *Server) handleRequest(ctx context.Context, req Request) Response {
 	}
 	switch req.Action {
 	case ActionPing:
+		resp.LaunchID = s.launchID
 		return resp
 	case ActionStatus:
 		status, err := s.statusResult()
@@ -804,7 +869,21 @@ func (s *Server) handleRequest(ctx context.Context, req Request) Response {
 			return responseWithError(resp, err)
 		}
 		return resp
-	case ActionStop:
+	case ActionStop, actionStopOwned:
+		if req.Action == actionStopOwned {
+			if req.MatchDaemon == "" || req.Task != "" || req.All {
+				return errorResponse(req.ID, fmt.Errorf("invalid owned stop request"))
+			}
+			// launchID is immutable for this listener. The comparison and the
+			// stop operate on the same Server even if the socket is rebound.
+			if req.MatchDaemon != s.launchID {
+				return resp
+			}
+			req.All = true
+		} else if req.All && req.MatchDaemon != anyDaemon {
+			// A full stop without a scope may be an older TUI's quit request.
+			return errorResponse(req.ID, fmt.Errorf("full stop requires an explicit daemon scope"))
+		}
 		// Record the request before cleanup can block; caller identity is reported, not authenticated.
 		s.writeDaemonLog("event=daemon_stop_requested request_id=%.128q caller_pid=%d caller_source=request pid=%d all=%t", req.ID, req.CallerPID, os.Getpid(), req.All)
 		result, err := s.stopWork(ctx, req.All, req.Task)
@@ -821,6 +900,7 @@ func (s *Server) handleRequest(ctx context.Context, req Request) Response {
 		if err != nil {
 			return responseWithError(resp, err)
 		}
+		resp.shutdownAfterReply = req.All && result != nil
 		return resp
 	case ActionRestart:
 		result, lifecycle, err := s.restart(ctx, req.Project, req.Task, req.Upstream, req.Downstream, req.MaxParallel)
@@ -1524,7 +1604,19 @@ func (s *Server) flush(ctx context.Context, projectName, target string, timeout 
 func (s *Server) stopWork(ctx context.Context, all bool, task string) (*StopResult, error) {
 	s.transitionMu.Lock()
 	defer s.transitionMu.Unlock()
-	return s.stopWorkLocked(ctx, all, task)
+	// A second request can already be queued on the old listener when the
+	// first stop commits. It must not read or clear the next daemon's state.
+	if s.closing {
+		if all {
+			return nil, nil
+		}
+		return nil, errors.New("daemon is shutting down")
+	}
+	result, err := s.stopWorkLocked(ctx, all, task)
+	if all && err == nil {
+		s.closing = true
+	}
+	return result, err
 }
 
 func (s *Server) stopWorkLocked(ctx context.Context, all bool, task string) (_ *StopResult, resultErr error) {
@@ -1707,7 +1799,6 @@ func (s *Server) stopWorkLocked(ctx context.Context, all bool, task string) (_ *
 		}
 	}
 	if all {
-		s.closing = true
 		stopped = append(stopped, "daemon")
 		inst.Processes = map[string]api.ProcessRef{}
 		if err := instance.ClearDaemon(inst); err != nil {

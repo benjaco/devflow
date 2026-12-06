@@ -67,11 +67,9 @@ func TestApplicationEscapeDoesNotStopOwnedEnvironment(t *testing.T) {
 			})
 			var stops atomic.Int32
 			previousStop := stopDaemonForTUI
-			stopDaemonForTUI = func(_ context.Context, _ *daemon.Client, req daemon.Request) error {
-				if req.Action == daemon.ActionStop && req.All {
-					stops.Add(1)
-				}
-				return nil
+			stopDaemonForTUI = func(*daemon.Client, context.Context, string) (bool, error) {
+				stops.Add(1)
+				return true, nil
 			}
 			t.Cleanup(func() { stopDaemonForTUI = previousStop })
 			done := make(chan struct{})

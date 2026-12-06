@@ -399,5 +399,6 @@ daemon, service, attempt and lease across previews after an adapter edit.
 Offline preview tests use retained state and check the daemon record.
 A disconnected-client test closes the socket before a full stop can reply.
 
-Native idle-console reproduction and replacement-daemon ownership have separate
-[follow-up instructions](stability-handoffs.md).
+`TestDashboardQuitPreservesAnotherClientsWatch` quits a real dashboard after a second client replaces its daemon, both after an adapter rebuild and after an explicit stop and restart of the same binary. A third case attaches to an existing detached watch. Each case checks that the original watch lease, daemon PID, ready service PID and attempt survive quit and a subsequent flush. The Windows adapter-rebuild case runs the first client from its own executable copy so the test can replace the worktree adapter while the dashboard is open.
+
+The daemon wire tests cover matching and stale launch IDs, response loss, and unscoped full-stop requests. The [Windows idle-console investigation](stability-handoffs.md#windows-idle-dashboard-exit) tracks the separate terminal input symptom.

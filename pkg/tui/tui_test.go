@@ -2082,16 +2082,15 @@ func TestHandleKeysUsesLetterShortcutsWhenNoInputActive(t *testing.T) {
 func TestMaybeStopDaemonForTUIOnlyStopsOwnedDaemon(t *testing.T) {
 	previousStop := stopDaemonForTUI
 	calls := 0
-	stopDaemonForTUI = func(ctx context.Context, client *daemon.Client, req daemon.Request) error {
-		_ = client
-		if req.ID == "" || req.Action != daemon.ActionStop || !req.All {
-			t.Fatalf("missing correlated owned stop: %+v", req)
+	stopDaemonForTUI = func(_ *daemon.Client, ctx context.Context, requestID string) (bool, error) {
+		if requestID == "" {
+			t.Fatal("missing owned stop request ID")
 		}
 		if _, ok := ctx.Deadline(); !ok {
 			t.Fatal("expected shutdown call to have a deadline")
 		}
 		calls++
-		return nil
+		return true, nil
 	}
 	t.Cleanup(func() { stopDaemonForTUI = previousStop })
 
@@ -2143,8 +2142,8 @@ func TestTUICleanupFailureIsReportedAfterOrdinaryQuit(t *testing.T) {
 	defer func() { diagnostics.close(diagnostics.recordedFailure()) }()
 	diagnostics.recordExitRequest("quit_binding", 0, "dashboard.handleKeys")
 	previousStop := stopDaemonForTUI
-	stopDaemonForTUI = func(context.Context, *daemon.Client, daemon.Request) error {
-		return context.DeadlineExceeded
+	stopDaemonForTUI = func(*daemon.Client, context.Context, string) (bool, error) {
+		return false, context.DeadlineExceeded
 	}
 	t.Cleanup(func() { stopDaemonForTUI = previousStop })
 	_ = maybeStopDaemonForTUI(nil, true, diagnostics)
@@ -2161,16 +2160,16 @@ func TestTUICleanupRecordsRequestAndPreservesFailure(t *testing.T) {
 	original := diagnostics.recordError(errors.New("initiating TUI failure"))
 	previousStop := stopDaemonForTUI
 	requestID := ""
-	stopDaemonForTUI = func(_ context.Context, _ *daemon.Client, req daemon.Request) error {
-		requestID = req.ID
+	stopDaemonForTUI = func(_ *daemon.Client, _ context.Context, id string) (bool, error) {
+		requestID = id
 		data, err := os.ReadFile(diagnostics.path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if req.ID == "" || !strings.Contains(string(data), "event=daemon_cleanup_started request_id="+req.ID) {
+		if id == "" || !strings.Contains(string(data), "event=daemon_cleanup_started request_id="+id) {
 			t.Fatalf("request was sent before its cause was retained: %s", data)
 		}
-		return context.Canceled
+		return false, context.Canceled
 	}
 	t.Cleanup(func() { stopDaemonForTUI = previousStop })
 	if err := maybeStopDaemonForTUI(nil, true, diagnostics); !errors.Is(err, context.Canceled) {

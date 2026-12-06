@@ -19,7 +19,7 @@ import (
 
 func TestActionListDoesNotStartDaemon(t *testing.T) {
 	isolateJSONContractState(t)
-	restore := daemon.SetStartDaemonFuncForTest(func(string, string, string) error {
+	restore := daemon.SetStartDaemonFuncForTest(func(string, string, string, string) error {
 		t.Error("action inspection attempted to start a daemon")
 		return errors.New("inspection must not start a daemon")
 	})

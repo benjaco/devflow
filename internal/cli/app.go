@@ -134,7 +134,7 @@ func (a *App) launchDefaultTUI(root string) error {
 	if err != nil {
 		return err
 	}
-	client, daemonStarted, err := daemon.Ensure(a.context(), root, plan.projectName)
+	client, _, err := daemon.Ensure(a.context(), root, plan.projectName)
 	if err != nil {
 		return err
 	}
@@ -148,7 +148,7 @@ func (a *App) launchDefaultTUI(root string) error {
 		return err
 	}
 	waitForInitialStatus(root, plan.instanceID, plan.target, api.ModeWatch, 3*time.Second)
-	return tui.Run(tui.Options{Worktree: root, InstanceID: plan.instanceID, StopDaemonOnExit: daemonStarted, Output: a.Stdout})
+	return tui.Run(tui.Options{Worktree: root, InstanceID: plan.instanceID, Client: client, Output: a.Stdout})
 }
 
 type launchPlan struct {
@@ -1011,6 +1011,7 @@ func (a *App) internalDaemonCmd(args []string) error {
 	fs.SetOutput(a.Stderr)
 	projectName := fs.String("project", "", "")
 	worktree := fs.String("worktree", "", "")
+	launchID := fs.String("launch-id", "", "")
 	logPath := fs.String("log-path", "", "")
 	if err := a.parseFlags(fs, args); err != nil {
 		return err
@@ -1021,6 +1022,7 @@ func (a *App) internalDaemonCmd(args []string) error {
 	}
 	ctx := a.context()
 	return daemon.Serve(ctx, daemon.Options{
+		LaunchID: *launchID,
 		Worktree: root,
 		Project:  *projectName,
 		LogPath:  *logPath,

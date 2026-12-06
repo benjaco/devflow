@@ -38,7 +38,7 @@ func TestStopDiagnosticsPrecedeCleanupAndCorrelateShutdown(t *testing.T) {
 	}()
 	defer func() { unlock(); cancel(); <-done }()
 	var req Request
-	if err := json.Unmarshal([]byte(`{"id":"tui-stop-test","action":"stop","all":true,"callerPid":12345}`), &req); err != nil {
+	if err := json.Unmarshal([]byte(`{"id":"tui-stop-test","action":"stop","all":true,"matchDaemon":"*","callerPid":12345}`), &req); err != nil {
 		t.Fatal(err)
 	}
 	if err := json.NewEncoder(clientConn).Encode(req); err != nil {
@@ -108,7 +108,7 @@ func TestStopAllFinishesShutdownAfterClientDisconnects(t *testing.T) {
 		defer close(done)
 		s.handleConn(ctx, serverConn)
 	}()
-	if err := json.NewEncoder(clientConn).Encode(Request{Action: ActionStop, All: true}); err != nil {
+	if err := json.NewEncoder(clientConn).Encode(Request{Action: ActionStop, All: true, MatchDaemon: anyDaemon}); err != nil {
 		t.Fatal(err)
 	}
 	// The server accepted the request. Losing its reply must not leave the
@@ -210,7 +210,7 @@ func TestDaemonDiagnosticWriteFailureIsVisibleAndPreservesStopResult(t *testing.
 	defer func() { os.Stderr = originalStderr }()
 	// A directory cannot be opened as the log file; cleanup must still run.
 	s := &Server{worktree: worktree, instanceID: inst.ID, logPath: worktree}
-	resp := s.handleRequest(context.Background(), Request{ID: "unwritable-log", Action: ActionStop, All: true})
+	resp := s.handleRequest(context.Background(), Request{ID: "unwritable-log", Action: ActionStop, All: true, MatchDaemon: anyDaemon})
 	_ = writer.Close()
 	data, err := io.ReadAll(reader)
 	if err != nil || !strings.Contains(string(data), "daemon diagnostic write failed") {

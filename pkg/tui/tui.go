@@ -30,10 +30,10 @@ import (
 )
 
 type Options struct {
-	Worktree         string
-	InstanceID       string
-	StopDaemonOnExit bool
-	Output           io.Writer
+	Worktree   string
+	InstanceID string
+	Client     *daemon.Client
+	Output     io.Writer
 }
 
 type snapshot struct {
@@ -175,27 +175,21 @@ var callDaemonForTUI = func(ctx context.Context, root string, req daemon.Request
 	return client.Call(ctx, req, onEvent)
 }
 
-var stopDaemonForTUI = func(ctx context.Context, client *daemon.Client, req daemon.Request) error {
-	if client == nil {
-		return nil
-	}
-	_, err := client.Call(ctx, req)
-	return err
-}
+var stopDaemonForTUI = (*daemon.Client).StopOwned
 
 func Run(opts Options) (runErr error) {
 	root, id, err := resolveInstance(opts.Worktree, opts.InstanceID)
 	if err != nil {
 		return err
 	}
+	if opts.Client != nil && opts.Client.InstanceID() != id {
+		return fmt.Errorf("dashboard instance %q differs from daemon client instance %q", id, opts.Client.InstanceID())
+	}
 	diagnostics, err := startTUIDiagnostics(root, id)
 	if err != nil {
 		return err
 	}
-	var (
-		client           *daemon.Client
-		stopDaemonOnExit bool
-	)
+	client := opts.Client
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			runErr = diagnostics.recordRecoveredPanic(recovered)
@@ -204,8 +198,8 @@ func Run(opts Options) (runErr error) {
 		if runErr != nil {
 			runErr = diagnostics.recordError(runErr)
 		}
-		_ = maybeStopDaemonForTUI(client, stopDaemonOnExit, diagnostics)
-		if client != nil && !stopDaemonOnExit {
+		_ = maybeStopDaemonForTUI(client, client.OwnsDaemon(), diagnostics)
+		if client != nil && !client.OwnsDaemon() {
 			writeDetachedQuitMessage(opts.Output, root, id)
 		}
 		if recorded := diagnostics.recordedFailure(); recorded != nil {
@@ -214,12 +208,12 @@ func Run(opts Options) (runErr error) {
 		diagnostics.close(runErr)
 	}()
 
-	var started bool
-	client, started, err = daemon.Ensure(context.Background(), root, "")
-	if err != nil {
-		return err
+	if client == nil {
+		client, _, err = daemon.Ensure(context.Background(), root, "")
+		if err != nil {
+			return err
+		}
 	}
-	stopDaemonOnExit = opts.StopDaemonOnExit || started
 	d := newDashboard(root, id)
 	d.diagnostics = diagnostics
 	if err := d.refresh(); err != nil {
@@ -276,10 +270,14 @@ func maybeStopDaemonForTUI(client *daemon.Client, enabled bool, diagnostics *tui
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	req := daemon.Request{ID: fmt.Sprintf("tui-stop-%d-%d", os.Getpid(), time.Now().UnixNano()), Action: daemon.ActionStop, All: true}
-	diagnostics.recordEvent("event=daemon_cleanup_started request_id=%s owned=true", req.ID)
-	err := stopDaemonForTUI(ctx, client, req)
-	diagnostics.recordEvent("event=daemon_cleanup_completed request_id=%s error=%t error_type=%T cancelled=%t deadline=%t", req.ID, err != nil, err, errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded))
+	requestID := fmt.Sprintf("tui-stop-%d-%d", os.Getpid(), time.Now().UnixNano())
+	diagnostics.recordEvent("event=daemon_cleanup_started request_id=%s owned=true", requestID)
+	stopped, err := stopDaemonForTUI(client, ctx, requestID)
+	if err == nil && !stopped {
+		diagnostics.recordEvent("event=daemon_cleanup_skipped request_id=%s reason=owned_daemon_gone", requestID)
+		return nil
+	}
+	diagnostics.recordEvent("event=daemon_cleanup_completed request_id=%s error=%t error_type=%T cancelled=%t deadline=%t", requestID, err != nil, err, errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded))
 	if err != nil && diagnostics != nil {
 		diagnostics.recordError(fmt.Errorf("stop TUI-owned environment: %w", err))
 	}
