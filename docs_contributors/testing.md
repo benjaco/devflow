@@ -390,6 +390,11 @@ Prompt tests must exercise simultaneous tasks, strict typed answers, reconnect, 
 
 Use file/channel handshakes for queued cancellation and child-process pauses, portable Go helpers and explicit executable suffixes. Poll historical state through public commands without loading the adapter. Verify the final event/result against retained evidence after cleanup, and distinguish accepted cancellation from confirmed completion. Existing live services and external projects are outside the test fixtures.
 
+In `TestBinaryToolBuildRunAndStart`, wait for the service's complete output
+line before calling `Stop`. The process can be descheduled between creating
+the file and writing the message. Check the exact saved message after
+`Wait` returns.
+
 
 ## Dashboard and lifecycle stability
 
