@@ -401,6 +401,8 @@ func newDashboard(root, instanceID string) *dashboard {
 	d.setStatus("[green]ready")
 
 	d.app.EnableMouse(true)
+	// Keep bracketed paste out of shortcuts and tview's Ctrl+C handler.
+	d.app.EnablePaste(true)
 	d.app.SetRoot(d.pages, true)
 	d.app.SetFocus(d.logs)
 	d.app.SetInputCapture(d.captureKeys)
@@ -675,6 +677,9 @@ func (d *dashboard) handleKeys(event *tcell.EventKey) *tcell.EventKey {
 			d.openHelp()
 			return nil
 		case 'q':
+			if event.Modifiers() != tcell.ModNone {
+				return event
+			}
 			d.diagnostics.recordExitRequest("quit_binding", 0, "dashboard.handleKeys")
 			d.app.Stop()
 			return nil

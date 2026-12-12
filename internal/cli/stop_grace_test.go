@@ -105,7 +105,7 @@ func TestStopWaitsForDefaultGraceEscalation(t *testing.T) {
 			t.Cleanup(func() { stopJSONContractDaemon(t, root) })
 			var terminal *testutil.Terminal
 			if via == "dashboard_quit" {
-				terminal = startDashboardTerminal(t, root, filepath.Join(t.TempDir(), "terminal.log"))
+				terminal = startDashboardTerminal(t, root, filepath.Join(t.TempDir(), "terminal.log"), 0)
 				waitForCondition(t, time.Minute, func() bool {
 					data, _ := os.ReadFile(instance.LogPath(root, id, "tui"))
 					return strings.Contains(string(data), "event=terminal_initialized")

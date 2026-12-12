@@ -8,9 +8,36 @@ import (
 	"time"
 
 	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/tview"
 
+	"github.com/benjaco/devflow/pkg/api"
 	"github.com/benjaco/devflow/pkg/daemon"
 )
+
+func TestApplicationPromptKeepsPastedTextOutOfShortcuts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := prepareRunningDashboard(t)
+		screen := newObservedSimulationScreen(80, 24)
+		d.app.SetScreen(screen)
+		d.openPrompt(api.Event{PromptID: "test", PromptKind: "text", PromptSecret: true})
+		go func() { _ = runTUIApplication(d.app) }()
+		t.Cleanup(d.app.Stop)
+		screen.waitForFrame(t)
+
+		d.app.QueueEvent(tcell.NewEventKey(tcell.KeyRune, 'q', tcell.ModNone))
+		d.app.QueueEvent(tcell.NewEventPaste(true))
+		d.app.QueueEvent(tcell.NewEventKey(tcell.KeyRune, 'r', tcell.ModNone))
+		d.app.QueueEvent(tcell.NewEventKey(tcell.KeyCtrlC, 0, tcell.ModCtrl))
+		d.app.QueueEvent(tcell.NewEventPaste(false))
+		synctest.Wait()
+		if screen.finalized.Load() || !d.activeInput {
+			t.Fatal("pasted shortcut closed the prompt or dashboard")
+		}
+		if field, ok := d.app.GetFocus().(*tview.InputField); !ok || field.GetText() != "qr" {
+			t.Fatal("typed and pasted text did not reach the input field")
+		}
+	})
+}
 
 func TestApplicationEscapeDoesNotStopOwnedEnvironment(t *testing.T) {
 	for _, tc := range []struct {
@@ -27,6 +54,11 @@ func TestApplicationEscapeDoesNotStopOwnedEnvironment(t *testing.T) {
 		{"fragmented_win32_report", []string{"\x1b[27;1;", "27;1;0;1_"}, true},
 		{"delayed_win32_prefix", []string{"\x1b", "[27;1;27;1;0;1_"}, true},
 		{"nested_win32_escape", []string{"\x1b[0;0;27;1;0;1_"}, true},
+		{"alt_q", []string{"\x1bq"}, false},
+		{"win32_alt_q", []string{"\x1b[81;16;113;", "1;2;1_"}, false},
+		{"nested_win32_alt_q", []string{"\x1b[0;0;27;1;0;1_\x1b[0;0;113;1;0;1_"}, false},
+		{"pasted_q", []string{"\x1b[200~", "q", "\x1b[201~"}, false},
+		{"pasted_ctrl_c", []string{"\x1b[200~\x03\x1b[201~"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -99,7 +131,7 @@ func TestApplicationEscapeDoesNotStopOwnedEnvironment(t *testing.T) {
 					t.Fatal("dashboard stopped handling input")
 				}
 				if stops.Load() != 0 || screen.finalized.Load() {
-					t.Fatal("Escape finalized the terminal or stopped the environment")
+					t.Fatal("decoded input finalized the terminal or stopped the environment")
 				}
 				// Repeated Escape must not arm a later shutdown either.
 				screen.postKey(t, tcell.KeyEsc, 0)

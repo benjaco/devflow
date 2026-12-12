@@ -17,6 +17,25 @@ import (
 )
 
 func TestBareDashboardEscapePreservesOwnedService(t *testing.T) {
+	var idle time.Duration
+	if os.Getenv("DEVFLOW_TEST_DASHBOARD_IDLE") == "1" {
+		idle = 5 * time.Minute
+	}
+	testOwnedDashboardInput(t, "", idle)
+}
+
+func TestDashboardIgnoresModifiedAndPastedQuit(t *testing.T) {
+	for _, tc := range []struct{ name, input string }{
+		{"alt_q", "\x1bq"},
+		{"win32_alt_q", "\x1b[81;16;113;1;2;1_"},
+		{"bracketed_paste", "\x1b[200~q\x1b[201~"},
+	} {
+		t.Run(tc.name, func(t *testing.T) { testOwnedDashboardInput(t, tc.input, 0) })
+	}
+}
+
+func testOwnedDashboardInput(t *testing.T, input string, idle time.Duration) {
+	t.Helper()
 	isolateJSONContractState(t)
 	worktree := t.TempDir()
 	writeLocalProjectFile(t, worktree, actionInspectionProjectSource)
@@ -26,7 +45,7 @@ func TestBareDashboardEscapePreservesOwnedService(t *testing.T) {
 	}
 	log := filepath.Join(t.TempDir(), "terminal.log")
 	t.Cleanup(func() { stopJSONContractDaemon(t, root) })
-	terminal := startDashboardTerminal(t, root, log)
+	terminal := startDashboardTerminal(t, root, log, idle)
 	tuiLog := instance.LogPath(root, id, "tui")
 	t.Cleanup(func() {
 		if t.Failed() {
@@ -48,6 +67,20 @@ func TestBareDashboardEscapePreservesOwnedService(t *testing.T) {
 	}
 	waitForLog("event=terminal_initialized", 1)
 	before := flushDashboardWatch(t, root, id)
+	if idle > 0 {
+		// Leave the actual terminal untouched past the reported 271 seconds.
+		t.Logf("leaving the owned dashboard idle for %s", idle)
+		exited := make(chan error, 1)
+		go func() { exited <- terminal.Wait() }()
+		select {
+		case err := <-exited:
+			t.Fatalf("dashboard exited without terminal input: %v", err)
+		case <-time.After(idle):
+		}
+		if after := flushDashboardWatch(t, root, id); after != before {
+			t.Fatalf("idle watch changed: before=%+v after=%+v", before, after)
+		}
+	}
 	write := func(keys string) {
 		t.Helper()
 		if err := terminal.WriteString(keys); err != nil {
@@ -58,13 +91,18 @@ func TestBareDashboardEscapePreservesOwnedService(t *testing.T) {
 	// different terminal sequence and can hide the isolated Escape regression.
 	write("\x1b")
 	waitForLog("event=dashboard_escape_ignored", 1)
+	if input != "" {
+		// The following help dialog proves the loop processed the input
+		// and remained interactive before we check the live watch.
+		write(input)
+	}
 	write("?")
 	write("\x1b")
 	waitForLog("modal=help", 1)
 	write("\x1b")
 	waitForLog("event=dashboard_escape_ignored", 2)
 	if after := flushDashboardWatch(t, root, id); after != before {
-		t.Fatalf("Escape changed the watch: before=%+v after=%+v", before, after)
+		t.Fatalf("terminal input changed the watch: before=%+v after=%+v", before, after)
 	}
 	write("q")
 	waitForCondition(t, 30*time.Second, func() bool {
@@ -122,7 +160,7 @@ func TestDashboardQuitPreservesAnotherClientsWatch(t *testing.T) {
 				call("watch", "up", "--detach", "--json")
 				expected = watchIdentity()
 			}
-			terminal := startDashboardTerminal(t, root, filepath.Join(t.TempDir(), "terminal.log"))
+			terminal := startDashboardTerminal(t, root, filepath.Join(t.TempDir(), "terminal.log"), 0)
 			waitForCondition(t, time.Minute, func() bool {
 				if !terminal.Alive() {
 					t.Fatalf("dashboard exited during startup: %v", terminal.Wait())
@@ -163,10 +201,10 @@ func TestDashboardQuitPreservesAnotherClientsWatch(t *testing.T) {
 	}
 }
 
-func startDashboardTerminal(t *testing.T, root, log string) *testutil.Terminal {
+func startDashboardTerminal(t *testing.T, root, log string, idle time.Duration) *testutil.Terminal {
 	t.Helper()
 	// Keep the parent alive until cleanup can quit the Windows dashboard child.
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), idle+2*time.Minute)
 	t.Cleanup(cancel)
 	terminal := testutil.StartTerminal(t, ctx, buildBootstrapBinary(t), root, log, map[string]string{
 		envBootstrapEntry: "1", envBootstrapRoot: testutil.RepoRoot(t), "TERM": "xterm-256color",

@@ -706,7 +706,10 @@ escalate to forced termination before reporting the result. If the daemon still
 cannot confirm active-run completion, it reports an ownership conflict. Check
 `status --json` and the retained run before retrying cleanup.
 
-Dashboard quit bindings are `q` and `Ctrl+C`. Escape cancels an open dialog or
+Dashboard quit bindings are plain `q` and `Ctrl+C`. The dashboard ignores
+modified `q` for quit and enables bracketed paste. Intact paste events route
+text to the focused input field without triggering shortcuts. Unmarked text
+can still arrive as keystrokes. Escape cancels an open dialog or
 closes help; on the dashboard it is ignored and logged as
 `dashboard_escape_ignored`. Repeated or modified Escape never arms shutdown or
 triggers owned-daemon cleanup.

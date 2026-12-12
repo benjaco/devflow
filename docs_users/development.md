@@ -138,6 +138,11 @@ actual native exit status in `tui.log`. A stop request ID connects TUI cleanup t
 the daemon's caller/outcome records. These diagnostics use the existing terminal
 libraries; raw console input and parser internals may remain unavailable.
 
+Use plain `q` or `Ctrl+C` to quit the dashboard. A decoded Alt+Q leaves it
+running. Devflow also requests bracketed paste so pasted text can reach a
+focused input field without triggering shortcuts. Terminals that omit paste
+markers can deliver pasted characters as ordinary keystrokes.
+
 Useful TUI keys:
 - `?`: contextual help for the current view
 - `Tab`: switch task-table/log-pane focus
