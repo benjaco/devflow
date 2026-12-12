@@ -20,6 +20,7 @@ import (
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 
+	"github.com/benjaco/devflow/internal/execution"
 	"github.com/benjaco/devflow/pkg/api"
 	"github.com/benjaco/devflow/pkg/daemon"
 	"github.com/benjaco/devflow/pkg/database"
@@ -1889,10 +1890,18 @@ func TestDetachedQuitMessageIncludesInspectAndStopCommands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inst.LastRun = api.RunConfig{Target: "dev", Detached: true}
+	inst.LastRun = api.RunConfig{Target: "dev", Detached: true, Mode: api.ModeWatch}
 	if err := instance.Save(inst); err != nil {
 		t.Fatal(err)
 	}
+	if err := instance.RecordDaemon(inst, os.Getpid(), ""); err != nil {
+		t.Fatal(err)
+	}
+	lease, err := execution.Acquire(worktree, execution.Owner{Kind: "daemon", Target: "dev", Mode: string(api.ModeWatch)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lease.Release()
 	var output bytes.Buffer
 	writeDetachedQuitMessage(&output, worktree, inst.ID)
 	message := output.String()
@@ -1900,6 +1909,14 @@ func TestDetachedQuitMessageIncludesInspectAndStopCommands(t *testing.T) {
 		if !strings.Contains(message, want) {
 			t.Fatalf("quit message missing %q: %q", want, message)
 		}
+	}
+	if err := lease.Release(); err != nil {
+		t.Fatal(err)
+	}
+	output.Reset()
+	writeDetachedQuitMessage(&output, worktree, inst.ID)
+	if output.Len() != 0 {
+		t.Fatalf("idle daemon was described as a live detached run: %q", output.String())
 	}
 }
 

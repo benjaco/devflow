@@ -122,7 +122,7 @@ Run `devflow` or `devflow tui` with no args in a project worktree to start or re
 
 Use `devflow tui --instance <id>` only when you intentionally want to attach to a specific existing instance. In that attach-only mode, Devflow does not start or retarget background work for you.
 
-Quitting the dashboard shuts down the daemon it started, along with its services and managed databases. If another client has since replaced that daemon, the replacement and its work keep running. When you attach to an existing detached watch, quitting closes the dashboard and prints the commands to inspect or stop the watch.
+Quitting the dashboard shuts down the daemon it started, along with its services and managed databases. If another client has since replaced that daemon, the replacement and its work keep running. When you attach to an existing detached watch, quitting prints commands to inspect or stop it while it is still active. If someone already completed `devflow stop --all`, you can quit the open dashboard without starting another daemon or repeating cleanup.
 
 Each TUI session appends start/stop diagnostics to the owner-only per-instance `tui.log`. If the UI panics, Devflow restores the terminal when recovery is possible, returns an error containing the exact log path, and writes the panic plus stack there. Fatal Go runtime failures and panics in dependency-owned goroutines are also duplicated to that file. Inspect the latest lines with:
 

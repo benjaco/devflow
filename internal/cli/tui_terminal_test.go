@@ -171,7 +171,8 @@ func TestDashboardQuitPreservesAnotherClientsWatch(t *testing.T) {
 				call("watch", "up", "--detach", "--json")
 				expected = watchIdentity()
 			}
-			terminal := startDashboardTerminal(t, root, filepath.Join(t.TempDir(), "terminal.log"), 0)
+			log := filepath.Join(t.TempDir(), "terminal.log")
+			terminal := startDashboardTerminal(t, root, log, 0)
 			waitForCondition(t, time.Minute, func() bool {
 				if !terminal.Alive() {
 					t.Fatalf("dashboard exited during startup: %v", terminal.Wait())
@@ -198,6 +199,12 @@ func TestDashboardQuitPreservesAnotherClientsWatch(t *testing.T) {
 			waitForCondition(t, 30*time.Second, func() bool { return !terminal.Alive() })
 			if err := terminal.Wait(); err != nil {
 				t.Fatalf("dashboard quit: %v", err)
+			}
+			if scenario == "preexisting_detached" {
+				out, err := os.ReadFile(log)
+				if err != nil || !strings.Contains(string(out), "remains") {
+					t.Fatalf("missing detached watch reminder: %v\n%s", err, out[max(0, len(out)-512):])
+				}
 			}
 			if !instance.ProcessAlive(expected.daemonPID) || !instance.ProcessAlive(expected.servicePID) {
 				t.Fatalf("dashboard quit stopped another client's watch: %+v", expected)

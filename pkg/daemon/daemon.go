@@ -445,6 +445,17 @@ func (c *Client) StopOwned(ctx context.Context, requestID string) (bool, error) 
 		return false, fmt.Errorf("client did not start a daemon")
 	}
 	resp, err := c.Call(ctx, Request{ID: requestID, Action: actionStopOwned, MatchDaemon: c.ownedLaunchID})
+	if daemonListenerAbsent(err) && ctx.Err() == nil {
+		// Another client may already have completed stop --all. A crashed
+		// daemon can also lose its listener, but leaves control or recovery
+		// records behind. Never start a daemon to reconcile an old dashboard.
+		inst, loadErr := instance.Load(c.worktree, c.instanceID)
+		if loadErr == nil && inst.Daemon == (api.DaemonRef{}) && len(inst.Processes) == 0 {
+			if owner, ownerErr := execution.ReadOwner(c.worktree); ownerErr == nil && owner == nil {
+				return false, nil
+			}
+		}
+	}
 	return resp.OK && resp.Stop != nil, err
 }
 

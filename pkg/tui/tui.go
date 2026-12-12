@@ -18,6 +18,7 @@ import (
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 
+	"github.com/benjaco/devflow/internal/execution"
 	"github.com/benjaco/devflow/internal/shutdown"
 	"github.com/benjaco/devflow/internal/tasklog"
 	"github.com/benjaco/devflow/pkg/api"
@@ -255,7 +256,13 @@ func runTUIApplication(app *tview.Application) (err error) {
 
 func writeDetachedQuitMessage(output io.Writer, root, instanceID string) {
 	inst, err := instance.Load(root, instanceID)
-	if err != nil || !inst.LastRun.Detached {
+	if err != nil || !inst.LastRun.Detached || !instance.ProcessAlive(inst.Daemon.PID) {
+		return
+	}
+	// LastRun is retained for restart even after the watch has stopped.
+	owner, err := execution.ReadOwner(root)
+	if err != nil || owner == nil || owner.Kind != "daemon" || owner.PID != inst.Daemon.PID ||
+		owner.Target != inst.LastRun.Target || owner.Mode != string(inst.LastRun.Mode) {
 		return
 	}
 	if output == nil {
