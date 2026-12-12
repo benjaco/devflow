@@ -477,6 +477,9 @@ For watch-cycle events:
 
 `flush` is the readiness gate for detached watch workflows. It captures the selected project and target's active watch, waits for its observer baseline, and publishes a request plus sync sentinel. The engine reconciles queued, debounced, and newly observed changes after startup, rebuilds, and health probes before acknowledging the request. A replacement watch cannot satisfy the request, even when it selects the same target.
 
+Service readiness probes use the environment prepared for the running
+attempt. Flush does not rerun `BeforeRun` or persist hook-local values.
+
 Usage:
 
 ```bash
@@ -597,6 +600,10 @@ Bare `docs` is intentionally a usage error so agents and users do not accidental
 
 `restart` connects to the daemon. A service restart is handled by the active engine that owns the service handle: it stops only the planned service set, preserves unrelated services, assigns a new process generation, waits through the task readiness probe, and reports success only after a different ready identity exists. Repeated requests are serialized. A failed or stopped service can be started again while its daemon watch loop remains active. `restart --preview` returns the same `LifecyclePlan` without changing execution state. Non-service restart slices retain their finite attached execution behavior.
 
+When `restart` relaunches a previously stopped target, the result reflects
+the new run's readiness. A previous service PID or failure cannot satisfy
+the readiness check.
+
 `stop` is daemon-backed; if no daemon is running, it may start a short-lived daemon to reconcile persisted runtime state. `stop --task` is task-scoped: the active engine stops the named service and any planned active service dependents without canceling the active run or unrelated services. An already-stopped known task succeeds idempotently with an empty stopped set; an unknown task fails before changing processes. `stop --preview` returns the plan without mutation and never shuts down the daemon. With `--all`, DevFlow snapshots the live stop scope before cancellation, then reports confirmed stops of engine-owned services, explicitly recorded process/status refs, a running managed database, and the daemon. A partial failure retains confirmed `stopped` entries and adds per-resource `issues`; repeated cleanup does not claim absent resources. Recovery never discovers processes by scanning old launcher commands or parsing logs.
 
 A task stop can wait for the engine to finish startup. A concurrent
@@ -700,6 +707,11 @@ The operator console includes:
 - primary live refresh from the daemon event subscription, with the persisted event stream at `.devflow/state/instances/<instance-id>/events.jsonl` as fallback
 
 Both `devflow tui` and bare `devflow` retain ownership of the specific daemon they start. On quit, a matching daemon performs full cleanup of its services and managed databases before shutting down. A replacement daemon ignores the old dashboard’s cleanup request and keeps its watch running. Quitting a dashboard attached to an existing detached watch prints its status and stop commands after restoring the terminal. An explicit `devflow stop --all` applies to the current worktree daemon.
+
+After another client completes `stop --all`, quitting an open dashboard
+exits cleanly without a detached-run reminder. A missing listener with
+retained daemon or recovery state still reports a cleanup error to the
+dashboard that started it.
 
 Quit and `stop --all` allow a service to exhaust its default grace period and
 escalate to forced termination before reporting the result. If the daemon still

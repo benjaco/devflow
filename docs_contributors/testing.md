@@ -436,6 +436,23 @@ attempt IDs, and a conflicting lease acquisition with the original token.
 Check that the parent removed its dashboard image. A failed rebuild or
 preparatory explicit stop occurs before the quit assertion.
 
+`TestDashboardQuitAfterExternalStop` completes a second client's full stop
+before quitting either an owned or attached terminal. Check for exit zero,
+no stale detached reminder, no recreated daemon and no execution owner.
+The live attached case must still print the reminder. Missing listeners
+with retained control, process or recovery state must still fail cleanup.
+
+`TestRestartAfterFullStopWaitsForRelaunchedWatch` first restarts from a
+stopped snapshot. Compare the reported generation and PID to the new ready
+watch. Then retain a prior ready snapshot, fail the new probe and require
+failure with no restarted processes.
+
+`TestFlushUsesRunningServiceEnvironment` checks both directions. A healthy
+service has an attempt-specific readiness path and no default path. Then
+only the default path exists. Flush must now report the original live PID
+as unhealthy. Restart must use a fresh attempt in the same watch. All three
+CLI tests run again in the native Windows job.
+
 `TestStopWaitsForDefaultGraceEscalation` flushes a child that has signaled
 readiness, then exhausts the shutdown protocol's default grace. Both explicit
 stop and terminal quit must succeed, reap both processes, release ownership

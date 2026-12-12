@@ -20,6 +20,11 @@ Keep both clients on normal bootstrap. The [native Windows follow-up](https://gi
 passed all three replacement and attachment cases, owned quit and listener
 lock reacquisition. See the [test expectations](testing.md#dashboard-and-lifecycle-stability).
 
+A later two-client test stopped the daemon without replacing it. The owning
+dashboard failed on quit because the listener was gone. An attached dashboard
+still advertised a detached watch. Both cases now quit cleanly after confirmed
+full stop. Missing listeners with retained ownership still report failure.
+
 ## Windows idle dashboard exit
 
 The historical Windows PowerShell session logged a decoded Escape with no
@@ -131,6 +136,14 @@ successful flushes of both watches. If setup fails again, retain its
 status and join stack. No registration points to initialization or admission.
 A registered handle and pending status point to readiness or persistence.
 Compare under concurrent package load with the isolated run.
+
+Two separate readiness problems reproduced with the compiled CLI on 73f2ce4.
+Restart after full stop read the previous run's status, accepting an old PID
+or rejecting a healthy replacement. Flush checked the default endpoint
+instead of the one prepared for the running service. Both now have
+[positive and negative regressions](testing.md#dashboard-and-lifecycle-stability).
+The historical Linux timeout occurred during initial setup. These findings
+do not establish its cause.
 
 ## Restart confirmation setup
 

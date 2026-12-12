@@ -401,6 +401,12 @@ Observation starts before the initial DAG, and startup passes through the same r
 - services in `running` state with a live registered handle; process-backed handles also require a live host PID
 - passing service readiness hooks when defined
 
+For a watched service with `BeforeRun` and a readiness hook, capture the
+effective task environment before the first probe. Keep that copy in memory
+on the attempt. Each flush probe receives a fresh copy so it checks the
+same endpoint without repeating setup or changing later probes. Removing
+the service clears the snapshot even if a log writer is still draining.
+
 Services outside the selected target closure do not participate. Unhealthy in-chain services produce `service_unhealthy`; flush does not automatically restart them. Policy-blocked work produces `watch_restart_required` even if its old node state and service probes still look healthy.
 
 An enumerated child disappearing during a scan is ordinary input deletion. Permission errors and non-directory ancestors remain scanner failures and trigger watch cancellation and cleanup.
@@ -974,6 +980,18 @@ Daemon startup is serialized by a per-instance file lock under worktree state so
 Each daemon launch has an immutable random ID. The starter retains it only after the child echoes it on the worktree socket. Bare launch passes this same client into the dashboard. Attaching to a running daemon grants no shutdown ownership. On quit, the receiving daemon checks the ID before entering full cleanup. A mismatch leaves the watch, execution lease and listener intact. Explicit operator stop-all addresses whichever daemon currently serves the worktree.
 
 The launcher lock serializes startup decisions. The child holds a separate lock across socket publication and final listener close, and publishes its own PID. A committed full stop finishes shutdown even if the caller disconnects during the response acknowledgement.
+
+If another client already completed a full stop, the old dashboard can find
+the listener gone. Treat this as completed cleanup only when the instance
+is readable and its daemon, process and execution ownership records are
+clear. Other transport failures still reach the operator. The detached
+reminder checks for a live daemon and matching execution owner because
+`LastRun` outlives the watch.
+
+When restart has to relaunch the recorded target, wait for the new run ID
+on both the status snapshot and the requested service. A ready node only
+counts while that run is still current and outside shutdown. The previous
+run's stopped or ready snapshot can remain on disk during startup.
 
 For a task stop, the daemon captures the active controller and releases the
 transition mutex before waiting on it. The controller may still be waiting

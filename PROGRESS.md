@@ -5,13 +5,20 @@ Last updated: 2026-12-12
 ## Current Status
 
 - Phase: worktree and daemon lifecycle stability review
-- State: [PR #41](https://github.com/benjaco/devflow/pull/41) covers Windows dashboard ownership and input, cancellation, service shutdown, attempt logs and adapter publication.
+- State: [PR #41](https://github.com/benjaco/devflow/pull/41) covers Windows dashboard ownership and input, cancellation, service readiness and shutdown, attempt logs and adapter publication.
 
 ## In Progress
 
 - Capture input on the affected Windows IDE host if the idle Escape recurs. For the intermittent startup, stop and inspection timeouts, collect the traces described in the [Ultra handoffs](docs_contributors/stability-handoffs.md).
 
 ## Completed
+
+- Service readiness and dashboard shutdown
+  - After full stop, `restart` read the previous run's status. It rejected a healthy replacement or reported success with an old PID when the new probe failed. It now waits for the admitted run and checks that the run is still active.
+  - `flush` probed the default endpoint when `BeforeRun` had selected a different one. Both false success and false failure reproduced. Each probe now gets its own copy of the running attempt's environment without rerunning the hook or persisting private values.
+  - After a second client finished `stop --all`, owned dashboard quit exited 1 and attached quit advertised a stopped watch. Quit now checks the remaining control, process and ownership records. A missing listener with retained state still fails cleanup.
+  - All three compiled CLI regressions failed on 73f2ce4 and passed three normal and three race repetitions after the fixes. The default Windows job repeats these cases alongside replacement, detached attachment and owned shutdown.
+  - Both uncached Go suites passed on the first run together on macOS arm64. Vet, Staticcheck, vulnerability and module checks, formatting, CLI and example builds, version and disposable doctor/run/status/stop JSON passed. Windows test binaries compiled. Real Delve and opt-in Docker/Payload runs remain CI checks.
 
 - Ultra stability follow-up
   - All eight checks passed on 1e066aa. [Native Windows](https://github.com/benjaco/devflow/actions/runs/49016845482/job/150768877402) passed the full suite and the focused repeat. Five idle minutes in ConPTY, Alt+Q, Win32 Alt+Q and bracketed paste preserved the ready watch. Both replacements and detached attachment retained the service PID, attempt and lease after dashboard quit. Owned quit and listener lock reacquisition passed.
