@@ -2567,7 +2567,7 @@ func (s *Server) restartLocked(ctx context.Context, projectName, task string, up
 			if readyTimeout <= 0 {
 				readyTimeout = 10 * time.Second
 			}
-			readyNode, readyErr := waitForTaskTerminalReadiness(ctx, s.worktree, s.instanceID, task, readyTimeout)
+			readyNode, readyErr := s.waitForTaskTerminalReadiness(ctx, started.RunID, task, readyTimeout)
 			if readyErr != nil {
 				lifecycle.Error = clierror.Describe(readyErr, "task_failed", "execution")
 				return nil, lifecycle, readyErr
@@ -2634,18 +2634,23 @@ func (s *Server) restartLocked(ctx context.Context, projectName, task string, up
 	return result, lifecycle, runErr
 }
 
-func waitForTaskTerminalReadiness(ctx context.Context, worktree, instanceID, task string, timeout time.Duration) (api.NodeStatus, error) {
+func (s *Server) waitForTaskTerminalReadiness(ctx context.Context, runID, task string, timeout time.Duration) (api.NodeStatus, error) {
 	deadline := time.NewTimer(timeout)
 	defer deadline.Stop()
 	ticker := time.NewTicker(25 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		state, err := instance.LoadStatus(worktree, instanceID)
-		if err == nil {
-			if node, ok := state.Nodes[task]; ok {
+		// The preceding run's stopped or ready nodes can remain visible until
+		// the relaunched engine publishes its own first status snapshot.
+		state, err := instance.LoadStatus(s.worktree, s.instanceID)
+		s.mu.Lock()
+		current := s.active != nil && s.active.runID == runID && !s.active.stopping
+		s.mu.Unlock()
+		if err == nil && state.RunID == runID {
+			if node, ok := state.Nodes[task]; ok && node.RunID == runID {
 				switch node.State {
 				case api.StateRunning:
-					if !node.Ready {
+					if !current || !node.Ready {
 						break
 					}
 					return node, nil
@@ -2657,6 +2662,9 @@ func waitForTaskTerminalReadiness(ctx context.Context, worktree, instanceID, tas
 					return node, fmt.Errorf("service %q did not become ready: %s", task, cause)
 				}
 			}
+		}
+		if !current {
+			return api.NodeStatus{}, fmt.Errorf("run %q stopped or was replaced before service %q became ready", runID, task)
 		}
 		select {
 		case <-ctx.Done():

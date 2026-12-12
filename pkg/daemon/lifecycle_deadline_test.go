@@ -13,6 +13,29 @@ import (
 	"github.com/benjaco/devflow/pkg/project"
 )
 
+func TestRestartReadinessRejectsRetiredRun(t *testing.T) {
+	isolateDaemonState(t)
+	inst, err := instance.Resolve(t.TempDir(), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The requested run published readiness, but lost ownership before the
+	// restart caller observed it. The status file can outlive that engine.
+	nodes := map[string]api.NodeStatus{
+		"service": {Name: "service", RunID: "requested", State: api.StateRunning, Ready: true},
+	}
+	if err := instance.SaveStatus(inst.Worktree, inst.ID, "up", api.ModeWatch, nodes); err != nil {
+		t.Fatal(err)
+	}
+	for _, active := range []*activeRun{nil, {runID: "replacement"}, {runID: "requested", stopping: true}} {
+		s := Server{worktree: inst.Worktree, instanceID: inst.ID, active: active}
+		node, err := s.waitForTaskTerminalReadiness(t.Context(), "requested", "service", time.Second)
+		if err == nil || node.Ready {
+			t.Fatalf("accepted obsolete readiness: active=%+v node=%+v err=%v", active, node, err)
+		}
+	}
+}
+
 func TestQueuedLifecycleDeadlinePreservesCurrentWatcher(t *testing.T) {
 	for _, action := range []Action{ActionInvalidate, ActionRestart, ActionRetarget} {
 		t.Run(string(action), func(t *testing.T) {
