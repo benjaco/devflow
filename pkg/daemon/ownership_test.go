@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -512,6 +513,9 @@ func (h *failedExitHandle) Wait() error {
 }
 
 func TestConfirmedServiceExitAllowsLaterDaemonExecution(t *testing.T) {
+	// Instance resolution writes the global index before any service callback.
+	// A lock held by another test process must not consume the readiness wait.
+	isolateDaemonState(t)
 	worktree := t.TempDir()
 	inst, err := instance.Resolve(worktree, "test")
 	if err != nil {
@@ -526,23 +530,39 @@ func TestConfirmedServiceExitAllowsLaterDaemonExecution(t *testing.T) {
 	}}}, targets: []project.Target{{Name: "dev", RootTasks: []string{"serve"}}}}
 	project.Register(p)
 	s := &Server{worktree: worktree, instanceID: inst.ID, projectName: p.name, subscribers: map[chan api.Event]bool{}}
-	if _, err := s.startActive(context.Background(), p.name, "dev", api.ModeWatch, 1); err != nil {
+	first, err := s.startActive(t.Context(), p.name, "dev", api.ModeWatch, 1)
+	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.stopActive(3 * time.Second)
-	if !waitForDaemonCondition(3*time.Second, func() bool {
-		status, err := instance.LoadStatus(worktree, inst.ID)
-		return err == nil && status.Nodes["serve"].Ready
-	}) {
-		t.Fatal("service did not reach readiness")
+	t.Cleanup(func() {
+		if !s.stopActive(3 * time.Second) {
+			stacks := make([]byte, 256<<10)
+			t.Errorf("watch did not join during cleanup\n%s", stacks[:runtime.Stack(stacks, true)])
+		}
+	})
+	readyService := func(runID string) *failedExitHandle {
+		t.Helper()
+		result, err := s.flush(t.Context(), p.name, "dev", 3*time.Second, 1)
+		if err != nil || result.Started || result.RunID != runID || !result.Success || len(result.Services) != 1 || !result.Services[0].Ready {
+			status, readErr := instance.LoadStatus(worktree, inst.ID)
+			t.Fatalf("watch setup for %s: flush=%+v err=%v status=%+v readErr=%v registered=%d", runID, result, err, status, readErr, len(handles))
+		}
+		select {
+		case handle := <-handles:
+			return handle
+		default:
+			t.Fatal("flush reported readiness without a registered service")
+			return nil
+		}
 	}
-	handle := <-handles
+	handle := readyService(first.RunID)
 	if err := handle.Stop(); err != nil {
 		t.Fatal(err)
 	}
 	if !waitForDaemonCondition(3*time.Second, func() bool {
 		status, err := instance.LoadStatus(worktree, inst.ID)
-		return err == nil && status.Nodes["serve"].State == api.StateFailed
+		return err == nil && status.RunID == first.RunID && status.Nodes["serve"].State == api.StateFailed &&
+			strings.Contains(status.Nodes["serve"].LastError, "fixture service exit")
 	}) {
 		t.Fatal("watcher did not observe confirmed service failure")
 	}
@@ -552,13 +572,12 @@ func TestConfirmedServiceExitAllowsLaterDaemonExecution(t *testing.T) {
 	if owner, err := execution.ReadOwner(worktree); err != nil || owner != nil {
 		t.Fatalf("confirmed cleanup left recovery marker: owner=%+v err=%v", owner, err)
 	}
-	if _, err := s.startActive(context.Background(), p.name, "dev", api.ModeWatch, 1); err != nil {
+	second, err := s.startActive(t.Context(), p.name, "dev", api.ModeWatch, 1)
+	if err != nil {
 		t.Fatalf("confirmed failed service blocked replacement execution: %v", err)
 	}
-	select {
-	case <-handles:
-	case <-time.After(3 * time.Second):
-		t.Fatal("replacement did not execute")
+	if second.RunID == first.RunID || readyService(second.RunID) == handle {
+		t.Fatal("replacement reused the failed watch or service")
 	}
 	if _, err := s.stopWork(context.Background(), true, ""); err != nil {
 		t.Fatal(err)

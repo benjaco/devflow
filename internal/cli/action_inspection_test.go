@@ -105,12 +105,31 @@ func TestBootstrapInspectionPreservesWatcherAfterAdapterRebuild(t *testing.T) {
 	}
 	// The unchanged control alone misses this bug: replacement happens only
 	// after bootstrap loads a different adapter executable.
+	updated := strings.ReplaceAll(actionInspectionProjectSource, "Original action", "Updated action")
 	for _, change := range []struct{ name, source, label string }{
 		{"unchanged", actionInspectionProjectSource, "Original action"},
+		{"failed_metadata_publication", actionInspectionProjectSource, "Original action"},
 		{"comment", actionInspectionProjectSource + "\n// Rebuild the adapter without changing its declarations.\n", "Original action"},
-		{"metadata", strings.ReplaceAll(actionInspectionProjectSource, "Original action", "Updated action"), "Updated action"},
+		{"metadata", updated, "Updated action"},
 	} {
 		t.Run(change.name, func(t *testing.T) {
+			if change.name == "failed_metadata_publication" {
+				// Fail the key write after compilation, then undo the edit. The
+				// original key must never authorize the updated executable.
+				blocker := localBuildKeyPath(localProjectBinaryPathForTest(worktree)) + ".tmp"
+				if err := os.Mkdir(blocker, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				writeLocalProjectFile(t, worktree, updated)
+				stdout, stderr, err := runJSONContractCommand(t, worktree, "action", "list", "--json")
+				assertJSONContractFailure(t, stdout, stderr, err, "bootstrap_failed", "bootstrap")
+				if !strings.Contains(stdout, filepath.Base(blocker)) {
+					t.Fatalf("failure did not reach key publication: %s", stdout)
+				}
+				if err := os.Remove(blocker); err != nil {
+					t.Fatal(err)
+				}
+			}
 			writeLocalProjectFile(t, worktree, change.source)
 			var actions actionListResult
 			if err := json.Unmarshal([]byte(call(t, "action", "list", "--json")), &actions); err != nil {
@@ -156,6 +175,30 @@ func TestBootstrapInspectionPreservesWatcherAfterAdapterRebuild(t *testing.T) {
 		if t.Failed() {
 			break
 		}
+	}
+}
+
+func TestLocalAdapterPublicationFailure(t *testing.T) {
+	for _, missing := range []string{"binary", "key"} {
+		t.Run(missing, func(t *testing.T) {
+			target := filepath.Join(t.TempDir(), "adapter")
+			key := localBuildKeyPath(target)
+			writeTestFile(t, target, "previous binary")
+			writeTestFile(t, key, "previous key")
+			if missing == "key" {
+				writeTestFile(t, target+".tmp", "new binary")
+			} else {
+				writeTestFile(t, key+".tmp", "new key")
+			}
+			err := publishLocalProjectBinary(t.Context(), target, target+".tmp", key+".tmp")
+			if !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("publication with missing %s: %v", missing, err)
+			}
+			needsBuild, err := localBinaryNeedsBuild(target, "previous key")
+			if err != nil || needsBuild != (missing == "key") {
+				t.Fatalf("wrong cache decision after failed %s rename: needsBuild=%t err=%v", missing, needsBuild, err)
+			}
+		})
 	}
 }
 

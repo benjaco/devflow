@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/benjaco/devflow/internal/shutdown"
 	"github.com/benjaco/devflow/internal/tasklog"
 )
 
@@ -203,7 +204,9 @@ func Start(ctx context.Context, spec CommandSpec) (*Handle, error) {
 	}
 	go func() {
 		wg.Wait()
-		waitErr := normalizeStopError(handle.stopRequestedValue(), cmd.Wait())
+		// A service can close both pipes long before Stop signals it.
+		waitErr := cmd.Wait()
+		waitErr = normalizeStopError(handle.stopRequestedValue(), waitErr)
 		err := errors.Join(waitErr, scanErrs[0], scanErrs[1])
 		_ = closeWriter()
 		waitCh <- err
@@ -285,7 +288,7 @@ func (h *Handle) Stop() error {
 			}
 		}
 		_ = killCmd(h.cmd)
-		h.waitForStop(500 * time.Millisecond)
+		h.waitForStop(shutdown.KillWait)
 	})
 	return nil
 }
@@ -771,7 +774,7 @@ func logWriter(path string, appendLog bool) (io.Writer, func() error, error) {
 
 func defaultGrace(d time.Duration) time.Duration {
 	if d <= 0 {
-		return 5 * time.Second
+		return shutdown.DefaultGrace
 	}
 	return d
 }

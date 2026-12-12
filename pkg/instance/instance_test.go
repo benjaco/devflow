@@ -30,6 +30,36 @@ func TestResolveSameWorktreeSameInstance(t *testing.T) {
 	}
 }
 
+func TestResolveRepairsMissingRegistrationWithoutLosingOtherWorktrees(t *testing.T) {
+	cache := t.TempDir()
+	t.Setenv("HOME", cache)
+	t.Setenv("XDG_CACHE_HOME", cache)
+	t.Setenv("LOCALAPPDATA", cache)
+	first, err := Resolve(t.TempDir(), "first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	global, err := GlobalStateRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A canceled first registration can leave only the worktree-local state.
+	if err := os.Remove(filepath.Join(global, "instance-index.json")); err != nil {
+		t.Fatal(err)
+	}
+	second, err := Resolve(t.TempDir(), "second")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ResolveContext(t.Context(), first.Worktree, "first"); err != nil {
+		t.Fatal(err)
+	}
+	index, err := readIndex()
+	if err != nil || index[first.ID] != first.Worktree || index[second.ID] != second.Worktree {
+		t.Fatalf("repaired index=%v err=%v", index, err)
+	}
+}
+
 func TestRelativeWorktreesKeepDistinctAbsoluteIdentities(t *testing.T) {
 	cache := t.TempDir()
 	t.Setenv("HOME", cache)

@@ -56,8 +56,22 @@ Bootstrap builds use the invocation context, stop their process trees on cancell
 
 On Unix platforms, transfer into the worktree-local binary uses process replacement. Windows does not support `syscall.Exec`, so bootstrap owns a child process group and propagates its status without duplicating its result. On cancellation it sends a scoped console break, allows up to two seconds for cleanup/result publication, then falls back to tree termination for direct finite work. Observer cancellation terminates only its local CLI, preserving daemon descendants; daemons use independent console groups. A missing console or unresponsive child can require forced cleanup; the existing execution ownership record remains the recovery authority.
 
+Windows locks mapped executables. For bare launch and `tui`, the Windows
+bootstrap parent copies the compiled adapter to a unique `.devflow/bin/dashboard-*`
+directory, sets `DEVFLOW_LOCAL_EXEC` to that exact image and removes the directory
+after the child returns. A second client can publish a rebuilt adapter over
+the cached `devflow-local.exe` while the first dashboard runs. Publication uses
+the bounded sharing retry for brief readers. The daemon still runs from its
+own image and checks the launch ID on owned shutdown.
+
+The local build lock protects publication of the executable and its build key.
+Stage both files first. Retire the old key before replacing the executable and
+restore it only if replacing the executable failed. A missing key forces a
+cache miss and a recheck under the lock. A failed final key rename can therefore
+leave an unkeyed binary, but can never label new code with the previous key.
+
 Current local binary location:
-- `<worktree>/.devflow/bin/devflow-local`
+- `<worktree>/.devflow/bin/devflow-local` (`devflow-local.exe` on Windows)
 
 Current generated build location:
 - `<worktree>/.devflow/localbuild/<worktree-hash>/`
@@ -159,6 +173,13 @@ Current shared paths:
 Global coordination state that is not repo-specific still lives under the user cache directory:
 - `devflow/state/instance-index.json`
 
+Instance resolution reads this atomically published index before requesting a
+writer lock for an existing worktree. A matching canonical path needs no
+rewrite. First registrations and repairs acquire the lock with the operation
+context and read again under the lock to preserve unrelated entries. A canceled
+registration may leave local instance state. The next resolution repairs the
+missing entry.
+
 The daemon Unix socket lives in a short per-user temp directory such as `/tmp/devflow-daemon-<uid>/<instance-id>.sock`. It is intentionally not stored under deeply nested worktree paths because Unix socket path length limits are easy to hit on macOS. Request/response clients acknowledge each terminal response after decoding it, and the daemon waits for that acknowledgment with a short bound before closing the connection. The bound prevents an unresponsive caller from holding a connection indefinitely. This delivery handshake prevents Windows Unix-domain sockets from dropping an immediate final response when the server closes directly after writing it.
 
 Client cancellation closes blocked socket I/O even when the context has no deadline. Server shutdown also closes connections waiting for requests, and an idle observer disconnect unregisters its subscription without waiting for another event. Disconnecting a caller does not change daemon ownership of active workflows.
@@ -230,11 +251,16 @@ stamp tasks also have both.
 `task_attempt_finished` carries a copied `TaskAttempt` with `logsComplete=true`.
 Terminal-looking node state alone cannot establish this boundary. The engine
 tracks callback return, asynchronous readiness callback return, resource exit and
-registered `ServiceHandle.Wait` completion. Events publish outside engine locks.
+registered `ServiceHandle.Wait` completion. The attempt counts both startup
+and flush readiness probes before launching their goroutines. A canceled probe
+can still write diagnostics. Returning late cannot rewrite the terminal run.
+Events publish outside engine locks.
 Completed attempt records stop following subsequent node mutations. Existing
 StartedAt/FinishedAt remain execution timing; output draining/replay does not
-redefine them. Service cleanup has a shared five-second output-drain budget per
-stop operation. A stalled `Wait` or readiness callback can leave
+redefine them. Service cleanup stops the batch before starting one shared
+five-second output drain for its confirmed exits. Process grace and forced
+termination can consume five seconds before the last writer returns from
+`Wait`. A stalled `Wait` or readiness callback can leave
 `logsComplete=false` without extending output drainage indefinitely or producing
 fabricated completion. Arbitrary adapter `Stop` implementations retain their
 existing contract; this budget does not interrupt them. Callbacks returning after
@@ -374,6 +400,12 @@ Observation starts before the initial DAG, and startup passes through the same r
 - once, group, and warmup tasks in `done` or `cached` state
 - services in `running` state with a live registered handle; process-backed handles also require a live host PID
 - passing service readiness hooks when defined
+
+For a watched service with `BeforeRun` and a readiness hook, capture the
+effective task environment before the first probe. Keep that copy in memory
+on the attempt. Each flush probe receives a fresh copy so it checks the
+same endpoint without repeating setup or changing later probes. Removing
+the service clears the snapshot even if a log writer is still draining.
 
 Services outside the selected target closure do not participate. Unhealthy in-chain services produce `service_unhealthy`; flush does not automatically restart them. Policy-blocked work produces `watch_restart_required` even if its old node state and service probes still look healthy.
 
@@ -948,6 +980,36 @@ Daemon startup is serialized by a per-instance file lock under worktree state so
 Each daemon launch has an immutable random ID. The starter retains it only after the child echoes it on the worktree socket. Bare launch passes this same client into the dashboard. Attaching to a running daemon grants no shutdown ownership. On quit, the receiving daemon checks the ID before entering full cleanup. A mismatch leaves the watch, execution lease and listener intact. Explicit operator stop-all addresses whichever daemon currently serves the worktree.
 
 The launcher lock serializes startup decisions. The child holds a separate lock across socket publication and final listener close, and publishes its own PID. A committed full stop finishes shutdown even if the caller disconnects during the response acknowledgement.
+
+If another client already completed a full stop, the old dashboard can find
+the listener gone. Treat this as completed cleanup only when the instance
+is readable and its daemon, process and execution ownership records are
+clear. Other transport failures still reach the operator. The detached
+reminder checks for a live daemon and matching execution owner because
+`LastRun` outlives the watch.
+
+When restart has to relaunch the recorded target, wait for the new run ID
+on both the status snapshot and the requested service. A ready node only
+counts while that run is still current and outside shutdown. The previous
+run's stopped or ready snapshot can remain on disk during startup.
+
+For a task stop, the daemon captures the active controller and releases the
+transition mutex before waiting on it. The controller may still be waiting
+for service readiness or an operator answer. This lets a full stop cancel
+that watch. Only the owning engine persists the stopped generation. Applying
+a delayed reply by task name could mark a ready replacement stopped.
+
+For services using ordinary pipes, both streams can reach EOF while the
+process is still alive. Read the intentional stop flag after process wait
+returns so that a later stop signal is classified correctly.
+
+The shutdown waits in `internal/shutdown` are nested. The default process grace
+is five seconds, followed by up to 500 ms to reap a forced kill. The daemon
+allows 10.5 seconds in total for active execution to finish, including output
+drain and retained run completion. Dashboard quit and binary replacement allow
+15.5 seconds for the stop request, including reconciliation and the response.
+These are bounded waits. A custom handle or slow storage can still exceed
+them. A timeout cannot authorize a replacement or prove that cleanup finished.
 
 An action that resumes the previous detached target preserves that live target's
 headless prompt policy. The foreground action's policy, deadline, cancellation

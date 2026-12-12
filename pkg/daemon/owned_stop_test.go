@@ -7,17 +7,19 @@ import (
 	"errors"
 	"io"
 	"net"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/benjaco/devflow/internal/execution"
 	"github.com/benjaco/devflow/pkg/api"
 	"github.com/benjaco/devflow/pkg/instance"
 )
 
-func isolateOwnedStopState(t *testing.T) {
+func isolateDaemonState(t *testing.T) {
 	t.Helper()
 	cache := t.TempDir()
 	t.Setenv("HOME", cache)
@@ -26,7 +28,7 @@ func isolateOwnedStopState(t *testing.T) {
 }
 
 func TestOwnedStopWire(t *testing.T) {
-	isolateOwnedStopState(t)
+	isolateDaemonState(t)
 	const matched = `{"action":"stop_owned","matchDaemon":"current"}`
 	for _, tc := range []struct {
 		name       string
@@ -151,7 +153,7 @@ func TestOwnedStopWire(t *testing.T) {
 }
 
 func TestOwnedStopCannotRepeatCleanupOnRetiringListener(t *testing.T) {
-	isolateOwnedStopState(t)
+	isolateDaemonState(t)
 	inst, err := instance.Resolve(t.TempDir(), "retiring")
 	if err != nil {
 		t.Fatal(err)
@@ -168,7 +170,7 @@ func TestOwnedStopCannotRepeatCleanupOnRetiringListener(t *testing.T) {
 }
 
 func TestEnsureRejectsAnotherLaunch(t *testing.T) {
-	isolateOwnedStopState(t)
+	isolateDaemonState(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	restore := SetStartDaemonFuncForTest(func(worktree, _, _, _ string) error {
@@ -238,7 +240,7 @@ func TestOwnedStopAgainstOlderDaemon(t *testing.T) {
 }
 
 func TestOwnedStopCurrentOperator(t *testing.T) {
-	isolateOwnedStopState(t)
+	isolateDaemonState(t)
 	worktree := t.TempDir()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
@@ -290,5 +292,49 @@ func TestOwnedStopCurrentOperator(t *testing.T) {
 		}
 	case <-ctx.Done():
 		t.Fatal("daemon did not exit after operator stop")
+	}
+	if stopped, err := owner.StopOwned(ctx, "later-quit"); err != nil || stopped {
+		t.Fatalf("quit after completed operator stop: stopped=%t err=%v", stopped, err)
+	}
+}
+
+func TestOwnedStopMissingListenerWithRetainedState(t *testing.T) {
+	isolateDaemonState(t)
+	for _, remaining := range []string{"daemon", "service", "owner", "missing_instance"} {
+		t.Run(remaining, func(t *testing.T) {
+			client, err := Dial(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			client.ownedLaunchID = "original"
+			if remaining != "missing_instance" {
+				inst, err := instance.Resolve(client.worktree, "test")
+				if err != nil {
+					t.Fatal(err)
+				}
+				switch remaining {
+				case "daemon":
+					if err := instance.RecordDaemon(inst, os.Getpid(), ""); err != nil {
+						t.Fatal(err)
+					}
+				case "service":
+					inst.Processes["service"] = api.ProcessRef{PID: os.Getpid()}
+					if err := instance.Save(inst); err != nil {
+						t.Fatal(err)
+					}
+				case "owner":
+					lease, err := execution.Acquire(client.worktree, execution.Owner{Kind: "daemon"})
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := lease.Abandon(); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if stopped, err := client.StopOwned(t.Context(), "quit"); stopped || !daemonListenerAbsent(err) {
+				t.Fatalf("lost listener error with %s: stopped=%t err=%v", remaining, stopped, err)
+			}
+		})
 	}
 }

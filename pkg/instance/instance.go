@@ -1,6 +1,7 @@
 package instance
 
 import (
+	"context"
 	"crypto/sha1"
 	"encoding/hex"
 	"errors"
@@ -33,6 +34,15 @@ type TaskStamp struct {
 }
 
 func Resolve(worktree, label string) (*api.Instance, error) {
+	return ResolveContext(context.Background(), worktree, label)
+}
+
+// ResolveContext lets an operation cancel registration while another worktree
+// is updating the user-wide instance index.
+func ResolveContext(ctx context.Context, worktree, label string) (*api.Instance, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	id, real, err := IDForWorktree(worktree)
 	if err != nil {
 		return nil, err
@@ -47,10 +57,16 @@ func Resolve(worktree, label string) (*api.Instance, error) {
 		if err := overlayDaemonControl(&inst); err != nil {
 			return nil, err
 		}
-		if err := registerIndex(inst.ID, real); err != nil {
+		// The index is published atomically. An existing mapping needs no
+		// writer lock, even when another worktree is registering for the first time.
+		index, err := readIndex()
+		if err != nil {
 			return nil, err
 		}
-		return &inst, nil
+		if index[inst.ID] == real {
+			return &inst, ctx.Err()
+		}
+		return &inst, registerIndex(ctx, inst.ID, real)
 	} else if !os.IsNotExist(err) {
 		return nil, fmt.Errorf("read instance state %s: %w", filepath.Join(path, "instance.json"), err)
 	}
@@ -70,7 +86,7 @@ func Resolve(worktree, label string) (*api.Instance, error) {
 	if err := Save(&inst); err != nil {
 		return nil, err
 	}
-	return &inst, registerIndex(inst.ID, real)
+	return &inst, registerIndex(ctx, inst.ID, real)
 }
 
 func IDForWorktree(worktree string) (string, string, error) {
@@ -580,19 +596,23 @@ func instanceID(realpath string) string {
 	return hex.EncodeToString(sum[:])[:12]
 }
 
-func registerIndex(instanceID, worktree string) error {
+func registerIndex(ctx context.Context, instanceID, worktree string) error {
 	root, err := GlobalStateRoot()
 	if err != nil {
 		return err
 	}
-	lockFile, err := lock.Acquire(filepath.Join(root, "instance-index.lock"))
+	lockFile, err := lock.AcquireContext(ctx, filepath.Join(root, "instance-index.lock"))
 	if err != nil {
 		return err
 	}
 	defer lockFile.Release()
 
+	// Re-read under the lock so repairs cannot overwrite another registration.
 	index, err := readIndex()
 	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil || index[instanceID] == worktree {
 		return err
 	}
 	index[instanceID] = worktree

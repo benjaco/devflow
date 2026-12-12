@@ -129,6 +129,9 @@ func TestActionRelaunchPreservesWatchPromptPolicy(t *testing.T) {
 func TestLifecycleReplacementPreservesExplicitPromptPolicy(t *testing.T) {
 	for _, action := range []Action{ActionRetarget, ActionInvalidate, ActionRestart} {
 		t.Run(string(action), func(t *testing.T) {
+			// A replacement registers its instance before calling the task.
+			// Keep unrelated writers to the user index out of the prompt wait.
+			isolateDaemonState(t)
 			worktree := t.TempDir()
 			inst, err := instance.Resolve(worktree, "test")
 			if err != nil {
@@ -157,7 +160,11 @@ func TestLifecycleReplacementPreservesExplicitPromptPolicy(t *testing.T) {
 				targets: []project.Target{{Name: "up", RootTasks: []string{"check"}}, {Name: "other", RootTasks: []string{"check"}}},
 			})
 			s := &Server{worktree: worktree, instanceID: inst.ID, projectName: name, subscribers: map[chan api.Event]bool{}}
-			t.Cleanup(func() { s.stopActive(3 * time.Second) })
+			t.Cleanup(func() {
+				if !s.stopActive(3 * time.Second) {
+					t.Error("lifecycle watcher did not stop during cleanup")
+				}
+			})
 			response := s.handleRequest(context.Background(), Request{Action: ActionWatch, Target: "up"})
 			if !response.OK {
 				t.Fatal(response.Error)
@@ -170,7 +177,7 @@ func TestLifecycleReplacementPreservesExplicitPromptPolicy(t *testing.T) {
 			}
 			finished := make(chan Response, 1)
 			go func() {
-				finished <- s.handleRequest(context.Background(), Request{Action: action, Target: "other", Task: "check", Headless: api.HeadlessWait})
+				finished <- s.handleRequest(t.Context(), Request{Action: action, Target: "other", Task: "check", Headless: api.HeadlessWait})
 			}()
 			for _, kind := range []string{"confirm", "select"} {
 				var prompt api.Prompt
@@ -182,7 +189,8 @@ func TestLifecycleReplacementPreservesExplicitPromptPolicy(t *testing.T) {
 					}
 					return false
 				}) {
-					t.Fatalf("replacement discarded the explicit wait policy for %s", kind)
+					status, err := s.statusResult()
+					t.Fatalf("waiting for %s prompt: task calls=%d status=%+v err=%v", kind, calls.Load(), status, err)
 				}
 				answer := api.PromptAnswer{RunID: prompt.RunID, Task: prompt.Task, AttemptID: prompt.AttemptID, PromptID: prompt.ID}
 				if kind == "confirm" {

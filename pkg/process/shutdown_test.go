@@ -4,11 +4,51 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 )
+
+func TestStopAfterServiceClosedOutput(t *testing.T) {
+	if marker := os.Getenv("DEVFLOW_CLOSED_OUTPUT_MARKER"); marker != "" {
+		if os.Stdout.Close() != nil || os.Stderr.Close() != nil || os.WriteFile(marker, nil, 0600) != nil {
+			os.Exit(1)
+		}
+		time.Sleep(time.Minute)
+		os.Exit(2)
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(t.TempDir(), "output-closed")
+	handle, err := Start(t.Context(), CommandSpec{
+		Name: executable, Args: []string{"-test.run=^TestStopAfterServiceClosedOutput$"},
+		Env: map[string]string{"DEVFLOW_CLOSED_OUTPUT_MARKER": marker},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer handle.Stop()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if _, err := os.Stat(marker); err == nil {
+			break
+		}
+		if !handle.Alive() || time.Now().After(deadline) {
+			t.Fatal("service did not close its output while running")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := handle.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if err := handle.Wait(); err != nil {
+		t.Fatalf("intentional stop after output closed was reported as a crash: %v", err)
+	}
+}
 
 func TestGracefulStopFailureAndDeadlineStillKillProcess(t *testing.T) {
 	executable, err := os.Executable()

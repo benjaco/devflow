@@ -20,7 +20,7 @@ Read these first:
 
 ## Local Setup
 
-Devflow is a Go 1.27.4 project. Use Go 1.27.4 or newer.
+Devflow is a Go 1.27.5 project. Use Go 1.27.5 or newer.
 
 For native PowerShell setup, both integration-test opt-ins, race-detector tooling
 and reviewed Windows test exclusions, see [Native Windows verification](windows-verification.md).
@@ -150,8 +150,8 @@ Before handing off substantial changes, also run the checks enforced by CI:
 ```bash
 go mod tidy -diff
 go vet ./...
-go run honnef.co/go/tools/cmd/staticcheck@v0.8.1 ./...
-go run golang.org/x/vuln/cmd/govulncheck@v1.6.0 ./...
+go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 ```
 
 Useful focused checks:
@@ -210,4 +210,4 @@ Update:
 devflow upgrade
 ```
 
-Push and pull-request validation runs quality/security checks, a Linux race-detector pass, Go 1.27.4 tests on Linux amd64, macOS 15 arm64, and Windows amd64, and a rolling current-stable Go compatibility run on Linux. The matrix verifies its native architecture explicitly, making Apple Silicon a maintained CI target. Tag validation repeats the test/build workflow on all three operating systems. No binary artifacts, npm package, Homebrew tap, Scoop installer, GitHub API updater, or self-replacing executable are part of round 1.
+Push and pull-request validation runs quality/security checks, a Linux race-detector pass, Go 1.27.5 tests on Linux amd64, macOS 15 arm64, and Windows amd64, and a rolling current-stable Go compatibility run on Linux. The matrix verifies its native architecture explicitly, making Apple Silicon a maintained CI target. Tag validation repeats the test/build workflow on all three operating systems. No binary artifacts, npm package, Homebrew tap, Scoop installer, GitHub API updater, or self-replacing executable are part of round 1.

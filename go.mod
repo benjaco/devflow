@@ -1,6 +1,6 @@
 module github.com/benjaco/devflow
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/charmbracelet/x/xpty v0.1.4
