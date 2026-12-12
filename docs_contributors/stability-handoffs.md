@@ -25,15 +25,26 @@ lock reacquisition. See the [test expectations](testing.md#dashboard-and-lifecyc
 The historical Windows PowerShell session logged a decoded Escape with no
 modal after 271 idle seconds, then exited normally and stopped its services.
 An idle dashboard should remain open. The current handler consumes Escape.
-Default CI covers five virtual minutes of idle application and decoder time,
-then injects input. ConPTY tests the real keys and service lifetime. Neither
-identifies what supplied the original event.
+Default CI covers five virtual minutes of idle application and decoder time.
+The native Windows job also leaves a real ConPTY idle for five minutes and
+verifies a synced flush of the unchanged watch before touching the keyboard.
+The historical log leaves the source of the decoded event unknown.
+
+The Ultra review reproduced separate accidental exits with Alt+Q, a Win32
+Alt+Q report and a bracketed paste containing `q`. All three reached
+`quit_binding` through the real launcher. Modified `q` no longer quits.
+Bracketed paste stays out of shortcuts, including pasted Ctrl+C. Unframed
+characters remain indistinguishable from typing. These cases do not explain
+the historical `decoded_escape`.
 
 1. Run the decoder and compiled-terminal regressions in PowerShell.
 
    ```powershell
    go test -count=5 ./pkg/tui -run TestApplicationEscapeDoesNotStopOwnedEnvironment
-   go test -count=3 ./internal/cli -run TestBareDashboardEscapePreservesOwnedService
+   go test -count=3 ./internal/cli -run TestDashboardIgnoresModifiedAndPastedQuit
+   $env:DEVFLOW_TEST_DASHBOARD_IDLE = "1"
+   go test -count=1 -v ./internal/cli -run TestBareDashboardEscapePreservesOwnedService
+   Remove-Item Env:DEVFLOW_TEST_DASHBOARD_IDLE
    ```
 
 2. Use the source-build instructions in [Windows verification](windows-verification.md)
@@ -68,7 +79,22 @@ retained `logsComplete=false`. The output drain expired during process grace.
 times. The shared drain now begins after the batch stops. This failure reached
 the final evidence check and does not explain the earlier setup timeout.
 
-Run `go test -count=10 ./internal/cli -run 'TestDashboardQuitPreservesAnotherClientsWatch/same_binary_replacement$'`.
+The Ultra review reproduced a separate deadlock with two real CLI clients.
+Run `go test -count=3 ./internal/cli -run '^TestStopAllInterruptsQueuedTaskStop$'`.
+While a service awaited readiness, `stop --task` held the transition mutex
+waiting for the controller. Full stop could not cancel the watch. The daemon
+now releases the mutex at handoff and leaves status writes to the controller.
+A delayed stop reply previously marked generation two stopped after restart.
+The original sleeping-helper report had no concurrent scoped stop.
+
+Two other shutdown checks exposed incorrect evidence. A child closing both
+streams before `Stop` returned a signal error from `Wait`. A canceled flush
+probe could still append output after `logsComplete=true`. The process now
+checks stop intent after waiting and the engine tracks flush writers through
+their actual return. See [shutdown tests](testing.md#dashboard-and-lifecycle-stability).
+
+All ten Ultra repetitions passed with
+`go test -count=10 ./internal/cli -run 'TestDashboardQuitPreservesAnotherClientsWatch/same_binary_replacement$'`.
 Expect one successful full stop before B starts. If it recurs, capture
 the fixture daemon's goroutines and retained run at the failed stop, before
 cleanup. Compare process wait, pipe readers, attempt completion and run-store
@@ -83,9 +109,16 @@ passed. Holding the shared instance-index lock through engine startup on macOS
 reproduced the same failure at 6.05 seconds, including the deferred three-second
 stop wait. That demonstrates interference without establishing the CI cause.
 
+The compiled CLI also blocked on a held user index lock with a valid existing
+registration. For a first registration, even an accepted `runs cancel` left
+both direct and daemon executions waiting. All three cases failed in
+`go test -count=1 ./internal/cli -run '^TestInstanceIndexContention$'`.
+Resolution now reuses an exact mapping and lets cancellation interrupt
+registration. These cases are separate from the earlier fixture isolation.
+
 Run `go test -count=20 ./pkg/daemon -run '^TestConfirmedServiceExitAllowsLaterDaemonExecution$'`.
-The fixture now uses a private registry and requires successful flushes of
-both the original and replacement watches. If setup fails again, retain its
+The fixture now uses a private registry and passed 20 repetitions with
+successful flushes of both watches. If setup fails again, retain its
 status and join stack. No registration points to initialization or admission.
 A registered handle and pending status point to readiness or persistence.
 Compare under concurrent package load with the isolated run.
@@ -100,7 +133,8 @@ reproduced the two-second timeout. The syscall trace attributed 2.50 seconds
 to `registerIndex` before the callback. With a private index the same probe
 passed in 0.46 seconds. The original run had no trace.
 
-Run `go test -race -count=20 ./pkg/daemon -run '^TestLifecycleReplacementPreservesExplicitPromptPolicy$/^restart$'`.
+All 20 repetitions passed with
+`go test -race -count=20 ./pkg/daemon -run '^TestLifecycleReplacementPreservesExplicitPromptPolicy$/^restart$'`.
 On recurrence, capture a Go execution trace. One task call points to startup
 or admission. Two calls warrant checking the replacement run's pending prompts
 and any `interaction_required` error before attributing the timeout to policy.
@@ -114,10 +148,20 @@ label while preserving the original watcher. Both streams were empty. The
 test never reached preview or ownership checks for this edit.
 
 Run `go test -race -count=8 -v ./internal/cli -run '^TestBootstrapInspectionPreservesWatcherAfterAdapterRebuild$'`
-alongside the same command without `-race`. All 16 follow-ups passed. Sampling
-the process tree every 200 ms showed bootstrap lifetimes up to 3.22 seconds.
+alongside the same command without `-race`. Both rounds of 16 follow-ups
+passed. The second round sampled bootstrap lifetimes up to 1.55 seconds.
+During concurrent full suites, two slower launchers were in child wait
+when sampled and finished in 23.64 and 15.20 seconds. Those samples do not
+identify the original stall.
+
 On recurrence, sample the test's child and descendants during the stall.
 A running Go builder or linker places the delay before publication. With no
 builder, check for a bootstrap lock wait versus a process already executing
 `devflow-local`. Capture the generated build directory and adapter identity
 before cleanup. The failure output alone cannot identify the waiting stage.
+
+Separate fixed publication bug. A failed key write after an adapter edit
+allowed a later rollback to reuse the edited executable under the original
+key. The real CLI returned the wrong label while the watcher was healthy.
+The `failed_metadata_publication` subtest now verifies the original label
+and ownership after rollback. This case returned an error immediately.

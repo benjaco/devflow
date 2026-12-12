@@ -105,9 +105,34 @@ jobs:
 
       - name: Repeat Windows dashboard and shutdown regressions
         if: runner.os == 'Windows'
-        run: >-
-          go test -count=1 -v ./internal/cli ./pkg/daemon ./pkg/engine ./pkg/tui
-          -run '^Test(BareDashboardEscapePreservesOwnedService|DashboardQuitPreservesAnotherClientsWatch|MigrationCreateRunsActionJSON|StopWaitsForDefaultGraceEscalation|AttemptCompletionDrainsAfterSlowStop|ConfirmedServiceExitAllowsLaterDaemonExecution|OwnedStop.*|EnsureRejectsAnotherLaunch|ApplicationEscapeDoesNotStopOwnedEnvironment)$'
+        env:
+          DEVFLOW_TEST_DASHBOARD_IDLE: "1"
+        shell: pwsh
+        run: |
+          $cases = @(
+            'BareDashboardEscapePreservesOwnedService'
+            'DashboardIgnoresModifiedAndPastedQuit'
+            'DashboardQuitPreservesAnotherClientsWatch'
+            'BootstrapInspectionPreservesWatcherAfterAdapterRebuild'
+            'LocalAdapterPublicationFailure'
+            'InstanceIndexContention'
+            'MigrationCreateRunsActionJSON'
+            'StopWaitsForDefaultGraceEscalation'
+            'StopAllInterruptsQueuedTaskStop'
+            'StopAllInterruptsTaskStopDuringWatchStartup'
+            'ScopedStopMustNotOverwriteNewerServiceGeneration'
+            'StopAfterServiceClosedOutput'
+            'AttemptCompletionDrainsAfterSlowStop'
+            'WatchStopDoesNotSealAttemptWhileFlushReadinessCanStillWrite'
+            'ConfirmedServiceExitAllowsLaterDaemonExecution'
+            'LifecycleReplacementPreservesExplicitPromptPolicy'
+            'OwnedStop.*'
+            'EnsureRejectsAnotherLaunch'
+            'ApplicationEscapeDoesNotStopOwnedEnvironment'
+            'ApplicationPromptKeepsPastedTextOutOfShortcuts'
+          )
+          $pattern = '^Test(' + ($cases -join '|') + ')$'
+          go test -count=1 -v ./internal/cli ./pkg/daemon ./pkg/engine ./pkg/process ./pkg/tui -run $pattern
 
       - name: Build devflow
         run: go build -trimpath -v -o "${{ runner.temp }}/${{ matrix.binary }}" ./cmd/devflow

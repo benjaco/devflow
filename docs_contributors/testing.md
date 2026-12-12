@@ -402,10 +402,21 @@ under a controlling PTY or Windows ConPTY, waits for decoded dashboard and help
 Escape, and compares a successful flush and live lease before and after the
 keys. Explicit quit must release the daemon, service and lease. The simulation
 test idles the application and decoder for five virtual minutes before injecting
-fragmented input. Physical input provenance still needs the affected host.
+fragmented input. The default Windows job also sets
+`DEVFLOW_TEST_DASHBOARD_IDLE=1` on its focused repeat. This leaves the actual
+ConPTY idle for five minutes and checks the same watch before sending any
+keys. Physical input provenance still needs the affected host.
+
+`TestDashboardIgnoresModifiedAndPastedQuit` sends Alt+Q, a Win32 Alt+Q report
+and bracketed paste through the compiled launcher. Require a working help
+dialog, the original live watch and one explicit quit. Decoder tests also
+exercise fragmented and nested reports and pasted Ctrl+C in a masked prompt.
 
 `TestBootstrapInspectionPreservesWatcherAfterAdapterRebuild` compares the live
 daemon, service, attempt and lease across previews after an adapter edit.
+Force a failed build-key write, undo the edit and require the original action
+label. `TestLocalAdapterPublicationFailure` also forces each rename to fail
+and checks that an old key cannot authorize new code.
 Offline preview tests use retained state and check the daemon record.
 A disconnected-client test closes the socket before a full stop can reply.
 
@@ -428,6 +439,18 @@ with virtual time. The service spends its full grace in `Stop`, then `Wait`
 writes a final line. Require the retained line, complete stopped attempt and
 exactly one completion event.
 
+`TestStopAllInterruptsQueuedTaskStop` holds a real service in startup,
+waits for the daemon to receive a task stop, then issues a full stop from
+another CLI. Require both clients to finish, both PIDs to exit and the
+lease to be free. The controller tests pause dispatch and late replies to
+verify that shutdown can proceed and a ready replacement stays ready.
+
+`TestStopAfterServiceClosedOutput` closes both child streams before shutdown
+and requires a clean intentional stop. A real watch in
+`TestWatchStopDoesNotSealAttemptWhileFlushReadinessCanStillWrite` cancels a
+flush probe that writes after the stop. Require an incomplete log, no
+completion event and no later rewrite of the final record.
+
 `TestMigrationCreateRunsActionJSON` reacquires the listener lock after the
 fixture daemon joins and before the worktree is removed. This catches open
 locks even on systems that permit unlinking the locked path.
@@ -437,6 +460,12 @@ and shared instance index. Flush the exact original watch before simulating
 service failure, then require a fresh, ready watch after confirmed cleanup.
 Setup failures report the flush, status and registration count. Failed joins
 also report the blocked goroutines.
+
+`TestInstanceIndexContention` holds a private index lock across compiled CLI
+requests. An existing watch registration must reach a successful flush.
+Canceling a first registration via `runs cancel` must finish both daemon and
+direct CI runs before releasing the index lock, leave no attempts and free
+execution ownership.
 
 `TestLifecycleReplacementPreservesExplicitPromptPolicy` also isolates the
 instance index. A timeout with only the initial task call means replacement
