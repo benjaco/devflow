@@ -416,6 +416,9 @@ keys. Physical input provenance still needs the affected host.
 and bracketed paste through the compiled launcher. Require a working help
 dialog, the original live watch and one explicit quit. Decoder tests also
 exercise fragmented and nested reports and pasted Ctrl+C in a masked prompt.
+Keep the Win32 case in one input mode, including Escape, help and plain
+`q`. After the first Win32 report, [ConPTY buffers a lone Escape](https://github.com/microsoft/terminal/blob/main/src/terminal/parser/stateMachine.cpp#L2045-L2089)
+as a partial sequence. The other cases still exercise raw Escape.
 
 `TestBootstrapInspectionPreservesWatcherAfterAdapterRebuild` compares the live
 daemon, service, attempt and lease across previews after an adapter edit.

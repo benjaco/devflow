@@ -9,11 +9,13 @@ Last updated: 2026-12-12
 
 ## In Progress
 
-- Verify the expanded native Windows tests, including five minutes of actual ConPTY idle time. Capture terminal input on the affected IDE host or collect process stacks if the historical timeouts recur. See the [Ultra handoffs](docs_contributors/stability-handoffs.md).
+- Verify all input cases and five minutes of actual ConPTY idle time on the updated PR. See the [Ultra handoffs](docs_contributors/stability-handoffs.md) for the affected IDE and historical timeouts.
 
 ## Completed
 
 - Ultra stability follow-up
+  - [Windows on 4486f1e](https://github.com/benjaco/devflow/actions/runs/49014677904/job/150761868583) timed out in help after Win32 Alt+Q. ConPTY buffered the fixture's bare Escape. Cleanup EOF followed. The new Win32 case uses complete reports for every key. Three macOS terminal repetitions passed. With the old handler restored in a disposable copy, the same test triggered owned shutdown.
+  - The next local race suite saw empty service output in `TestBinaryToolBuildRunAndStart`. Delaying the child's write after file creation reproduced the failure three times. Waiting for the complete line before stop passed the same probe and 20 race repetitions with the original two-second limit. Both uncached full suites, vet and Staticcheck passed with both fixture fixes.
   - All eight checks passed on 205137d. The next review reproduced accidental owned shutdown on Alt+Q, Win32 Alt+Q and pasted `q`. Plain quit still works. A real macOS terminal retained the same ready service, watch and lease across five idle minutes. The original source of Escape remains unknown.
   - Reproduced two blocked CLI clients during service startup and a delayed task stop overwriting a newer generation. Full stop can now cancel the watch. Intentional stops after pipe EOF report correctly. A canceled flush probe can no longer publish complete logs while its callback can still write.
   - A held instance-index lock blocked an existing watch and two accepted run cancellations. Existing registrations skip the writer lock. First registration honors cancellation in daemon and direct CI runs.

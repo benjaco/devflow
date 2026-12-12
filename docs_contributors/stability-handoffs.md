@@ -37,6 +37,12 @@ Bracketed paste stays out of shortcuts, including pasted Ctrl+C. Unframed
 characters remain indistinguishable from typing. These cases do not explain
 the historical `decoded_escape`.
 
+The [first Win32 Alt+Q run](https://github.com/benjaco/devflow/actions/runs/49014677904/job/150761868583)
+on 4486f1e timed out with help visible and the service ready. ConPTY buffered
+the fixture's bare Escape after a Win32 report. The later EOF came from
+cleanup. The job stopped before the five-minute repeat. Use complete Win32
+reports for that case as described in [testing](testing.md#dashboard-and-lifecycle-stability).
+
 1. Run the decoder and compiled-terminal regressions in PowerShell.
 
    ```powershell

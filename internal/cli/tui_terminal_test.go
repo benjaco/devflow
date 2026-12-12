@@ -24,10 +24,12 @@ func TestBareDashboardEscapePreservesOwnedService(t *testing.T) {
 	testOwnedDashboardInput(t, "", idle)
 }
 
+const win32AltQ = "\x1b[81;16;113;1;2;1_"
+
 func TestDashboardIgnoresModifiedAndPastedQuit(t *testing.T) {
 	for _, tc := range []struct{ name, input string }{
 		{"alt_q", "\x1bq"},
-		{"win32_alt_q", "\x1b[81;16;113;1;2;1_"},
+		{"win32_alt_q", win32AltQ},
 		{"bracketed_paste", "\x1b[200~q\x1b[201~"},
 	} {
 		t.Run(tc.name, func(t *testing.T) { testOwnedDashboardInput(t, tc.input, 0) })
@@ -57,6 +59,7 @@ func testOwnedDashboardInput(t *testing.T, input string, idle time.Duration) {
 	})
 	waitForLog := func(entry string, count int) {
 		t.Helper()
+		t.Logf("waiting for %q occurrence %d", entry, count)
 		waitForCondition(t, time.Minute, func() bool {
 			data, _ := os.ReadFile(tuiLog)
 			if !terminal.Alive() {
@@ -87,24 +90,32 @@ func testOwnedDashboardInput(t *testing.T, input string, idle time.Duration) {
 			t.Fatal(err)
 		}
 	}
+	escape, help, quit := "\x1b", "?", "q"
+	if input == win32AltQ {
+		// After a Win32 key report ConPTY buffers a lone ESC as the start
+		// of another sequence. Use complete key reports throughout this case.
+		escape = "\x1b[27;1;27;1;0;1_"
+		help = "\x1b[191;53;63;1;16;1_"
+		quit = "\x1b[81;16;113;1;0;1_"
+	}
 	// Wait for each decoded event. Sending the keys together exercises a
 	// different terminal sequence and can hide the isolated Escape regression.
-	write("\x1b")
+	write(escape)
 	waitForLog("event=dashboard_escape_ignored", 1)
 	if input != "" {
 		// The following help dialog proves the loop processed the input
 		// and remained interactive before we check the live watch.
 		write(input)
 	}
-	write("?")
-	write("\x1b")
+	write(help)
+	write(escape)
 	waitForLog("modal=help", 1)
-	write("\x1b")
+	write(escape)
 	waitForLog("event=dashboard_escape_ignored", 2)
 	if after := flushDashboardWatch(t, root, id); after != before {
 		t.Fatalf("terminal input changed the watch: before=%+v after=%+v", before, after)
 	}
-	write("q")
+	write(quit)
 	waitForCondition(t, 30*time.Second, func() bool {
 		return !terminal.Alive() && !instance.ProcessAlive(before.daemonPID) && !instance.ProcessAlive(before.servicePID)
 	})
