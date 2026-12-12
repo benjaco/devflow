@@ -1565,8 +1565,7 @@ func (s *runState) serviceSnapshot(task string) (serviceSnapshot, bool) {
 
 func (s *runState) stopServices(req Request, tasks []string) error {
 	var stopErrors []error
-	drainCtx, cancelDrain := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancelDrain()
+	var stoppedAttempts []string
 	for _, task := range tasks {
 		current, ok := s.serviceSnapshot(task)
 		if !ok {
@@ -1589,8 +1588,15 @@ func (s *runState) stopServices(req Request, tasks []string) error {
 		}
 		s.setNodeState(task, api.StateStopped, node.LastRunKey, "", 0)
 		s.publishEvent(api.Event{TS: process.NowRFC3339Nano(), Type: api.EventProcessExited, InstanceID: s.inst.ID, Worktree: req.Worktree, Target: req.Target, Task: task, Mode: req.Mode, PID: node.PID, State: api.StateStopped, PreviousState: node.State})
-		s.drainAttemptOutputContext(drainCtx, node.AttemptID)
-		s.completeAttempt(node.AttemptID)
+		stoppedAttempts = append(stoppedAttempts, node.AttemptID)
+	}
+	// Stop can spend the entire process grace period before Wait returns.
+	// Share one drain budget across the batch only after stopping its services.
+	drainCtx, cancelDrain := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancelDrain()
+	for _, id := range stoppedAttempts {
+		s.drainAttemptOutputContext(drainCtx, id)
+		s.completeAttempt(id)
 	}
 	return errors.Join(stopErrors...)
 }

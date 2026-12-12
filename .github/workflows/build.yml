@@ -106,8 +106,8 @@ jobs:
       - name: Repeat Windows dashboard and shutdown regressions
         if: runner.os == 'Windows'
         run: >-
-          go test -count=1 -v ./internal/cli ./pkg/daemon ./pkg/tui
-          -run '^Test(BareDashboardEscapePreservesOwnedService|DashboardQuitPreservesAnotherClientsWatch|MigrationCreateRunsActionJSON|StopWaitsForDefaultGraceEscalation|ConfirmedServiceExitAllowsLaterDaemonExecution|OwnedStop.*|EnsureRejectsAnotherLaunch|ApplicationEscapeDoesNotStopOwnedEnvironment)$'
+          go test -count=1 -v ./internal/cli ./pkg/daemon ./pkg/engine ./pkg/tui
+          -run '^Test(BareDashboardEscapePreservesOwnedService|DashboardQuitPreservesAnotherClientsWatch|MigrationCreateRunsActionJSON|StopWaitsForDefaultGraceEscalation|AttemptCompletionDrainsAfterSlowStop|ConfirmedServiceExitAllowsLaterDaemonExecution|OwnedStop.*|EnsureRejectsAnotherLaunch|ApplicationEscapeDoesNotStopOwnedEnvironment)$'
 
       - name: Build devflow
         run: go build -trimpath -v -o "${{ runner.temp }}/${{ matrix.binary }}" ./cmd/devflow

@@ -8,8 +8,10 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/benjaco/devflow/internal/shutdown"
 	"github.com/benjaco/devflow/pkg/api"
 	"github.com/benjaco/devflow/pkg/instance"
 	"github.com/benjaco/devflow/pkg/project"
@@ -136,6 +138,59 @@ func (h *attemptDrainHandle) Wait() error {
 		close(h.done)
 	})
 	return nil
+}
+
+type slowStopDrainHandle struct{ *attemptDrainHandle }
+
+func (h *slowStopDrainHandle) Stop() error {
+	time.Sleep(shutdown.DefaultGrace + time.Millisecond)
+	time.AfterFunc(time.Millisecond, func() { close(h.release) })
+	return h.attemptDrainHandle.Stop()
+}
+
+func TestAttemptCompletionDrainsAfterSlowStop(t *testing.T) {
+	isolateEngineUserCache(t)
+	root := t.TempDir()
+	synctest.Test(t, func(t *testing.T) {
+		handle := &slowStopDrainHandle{&attemptDrainHandle{
+			stopped: make(chan struct{}), release: make(chan struct{}), done: make(chan struct{}),
+		}}
+		p := project.Define(func(_ context.Context, b *project.Builder) error {
+			b.Name("slow-stop-drain")
+			svc := b.Service("service").Run(func(_ context.Context, rt *project.Runtime) error {
+				handle.rt = rt
+				rt.RegisterServiceHandle(handle)
+				return nil
+			})
+			b.Target("verify", svc)
+			return nil
+		})
+		eng, err := New(p, root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		events := eng.SubscribeEvents()
+		outcome, err := eng.Run(t.Context(), Request{Target: "verify", Worktree: root, Mode: api.ModeCI})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { <-handle.done }()
+		record, err := instance.LoadRun(root, outcome.Result.InstanceID, outcome.Result.RunID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(record.Attempts) != 1 || record.Attempts[0].State != api.StateStopped || !record.Attempts[0].LogsComplete {
+			t.Fatalf("slow stop lost final output completion: %+v", record.Attempts)
+		}
+		attempt := record.Attempts[0]
+		if completed := attemptCompletions(drainEvents(events)); len(completed) != 1 || completed[0].AttemptID != attempt.AttemptID {
+			t.Fatalf("want one completion for stopped attempt, got %+v", completed)
+		}
+		data, err := os.ReadFile(attempt.LogPath)
+		if err != nil || !strings.Contains(string(data), "final drained service output") {
+			t.Fatalf("missing final service output: log=%q err=%v", data, err)
+		}
+	})
 }
 
 func TestAttemptCompletionWaitsForServiceDrainAndFinalStartupState(t *testing.T) {

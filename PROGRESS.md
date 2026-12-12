@@ -5,16 +5,17 @@ Last updated: 2026-12-12
 ## Current Status
 
 - Phase: worktree and daemon lifecycle stability review
-- State: Normal Windows dashboard bootstrap exposed a locked adapter during rebuild. The launcher and stop corrections have local regression coverage. Native CI runs on [PR #41](https://github.com/benjaco/devflow/pull/41). Physical idle input remains a [host investigation](docs_contributors/stability-handoffs.md#windows-idle-dashboard-exit).
+- State: Fixed Windows dashboard rebuilds, stop escalation and completion of service logs. [PR #41](https://github.com/benjaco/devflow/pull/41) tracks native verification.
 
 ## In Progress
 
-- Check the post-fix matrix and verbose native Windows cases on PR #41.
+- Follow up on [physical Windows idle input](docs_contributors/stability-handoffs.md#windows-idle-dashboard-exit) in Windows Terminal and the affected IDE. Capture the blocking stage if the earlier stop or Linux readiness setup failures recur.
 
 ## Completed
 
 - December stability follow-up
   - Removed the test-only Windows adapter copy. The first native run failed on access denied before replacement, then reported EOF in fixture cleanup. Windows bootstrap now gives each dashboard a temporary image. Terminal regressions verify successful flush, unchanged execution lease, run, attempt and live PIDs, and owned quit. Migration teardown reacquires the listener lock.
+  - [Native Windows on 1d433fc](https://github.com/benjaco/devflow/actions/runs/48910616270/job/150424721488) passed the full suite and the verbose lifecycle cases. [macOS](https://github.com/benjaco/devflow/actions/runs/48910616270/job/150424721394) stopped the child and released ownership but retained incomplete logs. A virtual-time regression failed three times before moving the shared drain after service shutdown. It passed 20 race repetitions, and both real stop paths passed three repetitions.
   - Reproduced an explicit stop conflict and failed dashboard quit with a child exhausting default process grace. Nested shutdown waits now allow escalation and finalization. The original intermittent stop remains unclassified.
   - Reproduced the Linux setup symptom under shared registry contention on macOS. Isolated the fixture and verified both watch generations through flush. See [handoffs](docs_contributors/stability-handoffs.md) for limits and follow-up experiments.
   - The baseline scan and first PR run flagged four Go standard library findings. Go 1.27.5 passed the scan. Normal and race suites, repeated terminal and daemon regressions, vet, Staticcheck, module and formatting checks, CLI/example builds, version and disposable doctor/run/status/stop JSON passed on macOS arm64. Local runs excluded real Delve (Developer Tools security disabled) and opt-in Docker/Payload E2Es.

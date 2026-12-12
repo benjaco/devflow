@@ -415,7 +415,13 @@ preparatory explicit stop occurs before the quit assertion.
 `TestStopWaitsForDefaultGraceEscalation` flushes a child that has signaled
 readiness, then exhausts the shutdown protocol's default grace. Both explicit
 stop and terminal quit must succeed, reap both processes, release ownership
-and leave the stopped attempt with complete logs.
+and leave the stopped attempt with complete logs. The
+[first macOS run after the stop fix](https://github.com/benjaco/devflow/actions/runs/48910616270/job/150424721394)
+reached that last assertion with `logsComplete=false` on dashboard quit.
+`TestAttemptCompletionDrainsAfterSlowStop` makes the ordering deterministic
+with virtual time. The service spends its full grace in `Stop`, then `Wait`
+writes a final line. Require the retained line, complete stopped attempt and
+exactly one completion event.
 
 `TestMigrationCreateRunsActionJSON` reacquires the listener lock after the
 fixture daemon joins and before the worktree is removed. This catches open

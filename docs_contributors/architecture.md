@@ -241,8 +241,10 @@ tracks callback return, asynchronous readiness callback return, resource exit an
 registered `ServiceHandle.Wait` completion. Events publish outside engine locks.
 Completed attempt records stop following subsequent node mutations. Existing
 StartedAt/FinishedAt remain execution timing; output draining/replay does not
-redefine them. Service cleanup has a shared five-second output-drain budget per
-stop operation. A stalled `Wait` or readiness callback can leave
+redefine them. Service cleanup stops the batch before starting one shared
+five-second output drain for its confirmed exits. Process grace and forced
+termination can consume five seconds before the last writer returns from
+`Wait`. A stalled `Wait` or readiness callback can leave
 `logsComplete=false` without extending output drainage indefinitely or producing
 fabricated completion. Arbitrary adapter `Stop` implementations retain their
 existing contract; this budget does not interrupt them. Callbacks returning after

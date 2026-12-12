@@ -16,7 +16,9 @@ exposed a separate [native Windows failure](https://github.com/benjaco/devflow/a
 Client B could not rename the rebuilt adapter over the mapped `devflow-local.exe`.
 The later cleanup EOF followed this setup error. Neither failure tested A's
 quit against a replacement. The launcher now owns the private dashboard image.
-Keep both clients on normal bootstrap. See the [test expectations](testing.md#dashboard-and-lifecycle-stability).
+Keep both clients on normal bootstrap. The [native Windows follow-up](https://github.com/benjaco/devflow/actions/runs/48910616270/job/150424721488)
+passed all three replacement and attachment cases, owned quit and listener
+lock reacquisition. See the [test expectations](testing.md#dashboard-and-lifecycle-stability).
 
 ## Windows idle dashboard exit
 
@@ -58,6 +60,13 @@ deadline collision. A ready child exhausted the default five-second grace and
 needed a forced kill. Explicit stop returned `resource_conflict` and dashboard
 quit returned `deadline exceeded`. Both now wait for escalation and completion.
 The original sleeping helper had no custom shutdown protocol.
+
+On [macOS after the stop fix](https://github.com/benjaco/devflow/actions/runs/48910616270/job/150424721394),
+dashboard quit succeeded and released the lease, but the stopped attempt
+retained `logsComplete=false`. The output drain expired during process grace.
+`TestAttemptCompletionDrainsAfterSlowStop` reproduced this ordering three
+times. The shared drain now begins after the batch stops. This failure reached
+the final evidence check and does not explain the earlier setup timeout.
 
 Run `go test -count=10 ./internal/cli -run 'TestDashboardQuitPreservesAnotherClientsWatch/same_binary_replacement$'`.
 Expect one successful full stop before B starts. If it recurs, capture
