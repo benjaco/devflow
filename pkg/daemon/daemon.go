@@ -23,6 +23,7 @@ import (
 	"github.com/benjaco/devflow/internal/executionstate"
 	"github.com/benjaco/devflow/internal/fsutil"
 	"github.com/benjaco/devflow/internal/lock"
+	"github.com/benjaco/devflow/internal/shutdown"
 	"github.com/benjaco/devflow/pkg/api"
 	"github.com/benjaco/devflow/pkg/cache"
 	"github.com/benjaco/devflow/pkg/database"
@@ -284,11 +285,11 @@ func Serve(ctx context.Context, opts Options) error {
 		conn, err := listener.Accept()
 		if err != nil {
 			if ctx.Err() != nil {
-				s.stopActive(5 * time.Second)
+				s.stopActive(shutdown.ActiveRunTimeout)
 				return nil
 			}
 			if errors.Is(err, net.ErrClosed) {
-				s.stopActive(5 * time.Second)
+				s.stopActive(shutdown.ActiveRunTimeout)
 				return nil
 			}
 			continue
@@ -354,7 +355,7 @@ func Ensure(ctx context.Context, worktree, projectName string) (outClient *Clien
 }
 
 func stopExistingDaemon(ctx context.Context, client *Client) error {
-	callCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	callCtx, cancel := context.WithTimeout(ctx, shutdown.RequestTimeout)
 	defer cancel()
 	if _, err := client.Call(callCtx, Request{Action: ActionStop, All: true}); err != nil {
 		return fmt.Errorf("cannot replace active daemon: %w", err)
@@ -1147,7 +1148,7 @@ func (s *Server) beginRunLocked(ctx context.Context, projectName string, p proje
 	if err := s.checkRunAdmission(ctx); err != nil {
 		return nil, err
 	}
-	if !s.stopActiveLocked(5 * time.Second) {
+	if !s.stopActiveLocked(shutdown.ActiveRunTimeout) {
 		return nil, s.activeStopConflict()
 	}
 	if err := s.checkRunAdmission(ctx); err != nil {
@@ -1657,7 +1658,7 @@ func (s *Server) stopWorkLocked(ctx context.Context, all bool, task string) (_ *
 			Processes: []api.LifecycleProcessChange{},
 			Success:   false,
 		}
-		activeStopped := s.stopActiveLocked(5 * time.Second)
+		activeStopped := s.stopActiveLocked(shutdown.ActiveRunTimeout)
 		for name, candidate := range snapshot.processes {
 			if !candidate.active {
 				continue
@@ -2425,7 +2426,7 @@ func (s *Server) invalidateAndRelaunchLocked(ctx context.Context, task string, u
 		lifecycle.Error = clierror.Describe(err, "task_failed", "execution")
 		return lifecycle, err
 	}
-	if !s.stopActiveLocked(5 * time.Second) {
+	if !s.stopActiveLocked(shutdown.ActiveRunTimeout) {
 		err := s.activeStopConflict()
 		lifecycle.Error = clierror.Describe(err, "task_failed", "execution")
 		return lifecycle, err

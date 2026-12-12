@@ -18,6 +18,7 @@ import (
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 
+	"github.com/benjaco/devflow/internal/shutdown"
 	"github.com/benjaco/devflow/internal/tasklog"
 	"github.com/benjaco/devflow/pkg/api"
 	"github.com/benjaco/devflow/pkg/daemon"
@@ -268,7 +269,7 @@ func maybeStopDaemonForTUI(client *daemon.Client, enabled bool, diagnostics *tui
 		diagnostics.recordEvent("event=daemon_cleanup_skipped owned=false")
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), shutdown.RequestTimeout)
 	defer cancel()
 	requestID := fmt.Sprintf("tui-stop-%d-%d", os.Getpid(), time.Now().UnixNano())
 	diagnostics.recordEvent("event=daemon_cleanup_started request_id=%s owned=true", requestID)

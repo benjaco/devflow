@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/benjaco/devflow/internal/shutdown"
 	"github.com/benjaco/devflow/internal/tasklog"
 )
 
@@ -285,7 +286,7 @@ func (h *Handle) Stop() error {
 			}
 		}
 		_ = killCmd(h.cmd)
-		h.waitForStop(500 * time.Millisecond)
+		h.waitForStop(shutdown.KillWait)
 	})
 	return nil
 }
@@ -771,7 +772,7 @@ func logWriter(path string, appendLog bool) (io.Writer, func() error, error) {
 
 func defaultGrace(d time.Duration) time.Duration {
 	if d <= 0 {
-		return 5 * time.Second
+		return shutdown.DefaultGrace
 	}
 	return d
 }

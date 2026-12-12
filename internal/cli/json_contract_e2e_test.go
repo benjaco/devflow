@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/benjaco/devflow/internal/shutdown"
 	"github.com/benjaco/devflow/pkg/api"
 	"github.com/benjaco/devflow/pkg/daemon"
 )
@@ -230,7 +231,7 @@ func stopJSONContractDaemon(t *testing.T, worktree string) {
 	if err != nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), shutdown.RequestTimeout)
 	defer cancel()
 	if err := client.Ping(ctx); err != nil {
 		return
