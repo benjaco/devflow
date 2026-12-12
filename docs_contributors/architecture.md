@@ -64,6 +64,12 @@ the cached `devflow-local.exe` while the first dashboard runs. Publication uses
 the bounded sharing retry for brief readers. The daemon still runs from its
 own image and checks the launch ID on owned shutdown.
 
+The local build lock protects publication of the executable and its build key.
+Stage both files first. Retire the old key before replacing the executable and
+restore it only if replacing the executable failed. A missing key forces a
+cache miss and a recheck under the lock. A failed final key rename can therefore
+leave an unkeyed binary, but can never label new code with the previous key.
+
 Current local binary location:
 - `<worktree>/.devflow/bin/devflow-local` (`devflow-local.exe` on Windows)
 

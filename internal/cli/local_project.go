@@ -439,11 +439,13 @@ func buildLocalProjectBinary(ctx context.Context, bootstrapRoot, worktree string
 			return clierror.Wrap(err, "project_version_mismatch", "bootstrap")
 		}
 	}
-	if err := fsutil.Rename(ctx, tmpTarget, target); err != nil {
-		_ = os.Remove(tmpTarget)
+	defer os.Remove(tmpTarget)
+	tmpKey := localBuildKeyPath(target) + ".tmp"
+	if err := os.WriteFile(tmpKey, []byte(buildKey+"\n"), 0o644); err != nil {
 		return err
 	}
-	return writeBuildKey(target, buildKey)
+	defer os.Remove(tmpKey)
+	return publishLocalProjectBinary(ctx, target, tmpTarget, tmpKey)
 }
 
 func localBuildDir(worktree string) string {
@@ -558,13 +560,26 @@ func localBuildKeyPath(target string) string {
 	return target + ".buildkey"
 }
 
-func writeBuildKey(target, buildKey string) error {
-	path := localBuildKeyPath(target)
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(buildKey+"\n"), 0o644); err != nil {
+func publishLocalProjectBinary(ctx context.Context, target, tmpTarget, tmpKey string) error {
+	// A missing key sends readers back through localbuild.lock. Retire the old
+	// key first so even an interrupted swap cannot bless new code with it.
+	key := localBuildKeyPath(target)
+	previous := key + ".previous"
+	err := fsutil.Rename(ctx, key, previous)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	return os.Rename(tmp, path)
+	hadKey := err == nil
+	if err := fsutil.Rename(ctx, tmpTarget, target); err != nil {
+		if hadKey {
+			return errors.Join(err, fsutil.Rename(context.Background(), previous, key))
+		}
+		return err
+	}
+	if hadKey {
+		_ = os.Remove(previous)
+	}
+	return fsutil.Rename(ctx, tmpKey, key)
 }
 
 func localProjectBinarySuffix() string {
