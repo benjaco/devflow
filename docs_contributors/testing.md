@@ -327,7 +327,12 @@ The bundled example adapters are now deterministic smoke targets. Current smoke 
 - multi-worktree DB and port isolation
 - a second multi-service workflow shape with API, worker, and frontend services that exercises broader downstream restart behavior
 
-The deterministic examples remain synthetic and local-only on purpose so tests stay deterministic and non-flaky.
+In the two `go-next-monorepo` watch tests, distinguish slow initial setup
+from a missed edit. Require the watch marker and all three ready services
+before editing a file. Only a task's first completion, cache hit or readiness
+can restart the eight-second startup stall timer. Keep the edit checks on
+their own deadlines. Join the direct watch even after an assertion fails so
+it cannot race worktree removal.
 
 Most Docker-backed integration coverage is intentionally opt-in locally. Enable the full suite with:
 
