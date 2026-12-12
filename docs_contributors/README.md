@@ -28,7 +28,7 @@ Git attributes preserve LF for Go sources, module metadata and the shell launche
 so Windows checkouts have meaningful formatting and tidy checks.
 
 ```bash
-go install github.com/go-delve/delve/cmd/dlv@v1.27.1
+go install github.com/go-delve/delve/cmd/dlv@v1.27.2
 go test ./...
 go build -o .devflow/bin/devflow ./cmd/devflow
 ```
@@ -151,7 +151,7 @@ Before handing off substantial changes, also run the checks enforced by CI:
 go mod tidy -diff
 go vet ./...
 go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
-go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 ```
 
 Useful focused checks:
