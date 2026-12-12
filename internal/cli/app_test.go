@@ -22,6 +22,7 @@ import (
 
 	embeddedwebapp "github.com/benjaco/devflow/examples/embedded-web-app"
 	_ "github.com/benjaco/devflow/examples/go-next-monorepo"
+	"github.com/benjaco/devflow/internal/lock"
 	"github.com/benjaco/devflow/pkg/api"
 	"github.com/benjaco/devflow/pkg/cache"
 	"github.com/benjaco/devflow/pkg/daemon"
@@ -542,6 +543,23 @@ func TestActionListJSON(t *testing.T) {
 func TestMigrationCreateRunsActionJSON(t *testing.T) {
 	useCLITestDaemon(t)
 	worktree := t.TempDir()
+	// Registered before launch so this runs after the daemon join and before
+	// TempDir removal. Unix can unlink a still-locked file without complaint.
+	t.Cleanup(func() {
+		id, root, err := instance.IDForWorktree(worktree)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		guard, err := lock.TryAcquire(filepath.Join(root, ".devflow", "state", "instances", id, "listener.lock"))
+		if err != nil {
+			t.Errorf("listener lock still held during teardown: %v", err)
+			return
+		}
+		if err := guard.Release(); err != nil {
+			t.Error(err)
+		}
+	})
 	app := &App{Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{}}
 	err := app.Run([]string{"migration", "create", "add-user", "--json", "--project", "cli-action-project", "--worktree", worktree})
 	if err != nil {

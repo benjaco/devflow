@@ -17,7 +17,7 @@ import (
 	"github.com/benjaco/devflow/pkg/instance"
 )
 
-func isolateOwnedStopState(t *testing.T) {
+func isolateDaemonState(t *testing.T) {
 	t.Helper()
 	cache := t.TempDir()
 	t.Setenv("HOME", cache)
@@ -26,7 +26,7 @@ func isolateOwnedStopState(t *testing.T) {
 }
 
 func TestOwnedStopWire(t *testing.T) {
-	isolateOwnedStopState(t)
+	isolateDaemonState(t)
 	const matched = `{"action":"stop_owned","matchDaemon":"current"}`
 	for _, tc := range []struct {
 		name       string
@@ -151,7 +151,7 @@ func TestOwnedStopWire(t *testing.T) {
 }
 
 func TestOwnedStopCannotRepeatCleanupOnRetiringListener(t *testing.T) {
-	isolateOwnedStopState(t)
+	isolateDaemonState(t)
 	inst, err := instance.Resolve(t.TempDir(), "retiring")
 	if err != nil {
 		t.Fatal(err)
@@ -168,7 +168,7 @@ func TestOwnedStopCannotRepeatCleanupOnRetiringListener(t *testing.T) {
 }
 
 func TestEnsureRejectsAnotherLaunch(t *testing.T) {
-	isolateOwnedStopState(t)
+	isolateDaemonState(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	restore := SetStartDaemonFuncForTest(func(worktree, _, _, _ string) error {
@@ -238,7 +238,7 @@ func TestOwnedStopAgainstOlderDaemon(t *testing.T) {
 }
 
 func TestOwnedStopCurrentOperator(t *testing.T) {
-	isolateOwnedStopState(t)
+	isolateDaemonState(t)
 	worktree := t.TempDir()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
