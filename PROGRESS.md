@@ -9,11 +9,12 @@ Last updated: 2026-12-12
 
 ## In Progress
 
-- Verify all input cases and five minutes of actual ConPTY idle time on the updated PR. See the [Ultra handoffs](docs_contributors/stability-handoffs.md) for the affected IDE and historical timeouts.
+- Capture input on the affected Windows IDE host if the idle Escape recurs. For the intermittent startup, stop and inspection timeouts, collect the traces described in the [Ultra handoffs](docs_contributors/stability-handoffs.md).
 
 ## Completed
 
 - Ultra stability follow-up
+  - All eight checks passed on 1e066aa. [Native Windows](https://github.com/benjaco/devflow/actions/runs/49016845482/job/150768877402) passed the full suite and the focused repeat. Five idle minutes in ConPTY, Alt+Q, Win32 Alt+Q and bracketed paste preserved the ready watch. Both replacements and detached attachment retained the service PID, attempt and lease after dashboard quit. Owned quit and listener lock reacquisition passed.
   - [Windows on 4486f1e](https://github.com/benjaco/devflow/actions/runs/49014677904/job/150761868583) timed out in help after Win32 Alt+Q. ConPTY buffered the fixture's bare Escape. Cleanup EOF followed. The new Win32 case uses complete reports for every key. Three macOS terminal repetitions passed. With the old handler restored in a disposable copy, the same test triggered owned shutdown.
   - The next local race suite saw empty service output in `TestBinaryToolBuildRunAndStart`. Delaying the child's write after file creation reproduced the failure three times. Waiting for the complete line before stop passed the same probe and 20 race repetitions with the original two-second limit. Both uncached full suites, vet and Staticcheck passed with both fixture fixes.
   - All eight checks passed on 205137d. The next review reproduced accidental owned shutdown on Alt+Q, Win32 Alt+Q and pasted `q`. Plain quit still works. A real macOS terminal retained the same ready service, watch and lease across five idle minutes. The original source of Escape remains unknown.

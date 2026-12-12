@@ -40,8 +40,11 @@ the historical `decoded_escape`.
 The [first Win32 Alt+Q run](https://github.com/benjaco/devflow/actions/runs/49014677904/job/150761868583)
 on 4486f1e timed out with help visible and the service ready. ConPTY buffered
 the fixture's bare Escape after a Win32 report. The later EOF came from
-cleanup. The job stopped before the five-minute repeat. Use complete Win32
-reports for that case as described in [testing](testing.md#dashboard-and-lifecycle-stability).
+cleanup. The job stopped before the five-minute repeat. With [complete Win32
+reports](testing.md#dashboard-and-lifecycle-stability), the [native follow-up](https://github.com/benjaco/devflow/actions/runs/49016845482/job/150768877402)
+passed all three input cases and the five-minute ConPTY test (303.86 seconds
+including setup and shutdown). The affected IDE remains the next place to
+trace the source of the historical Escape.
 
 1. Run the decoder and compiled-terminal regressions in PowerShell.
 
