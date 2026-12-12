@@ -56,8 +56,16 @@ Bootstrap builds use the invocation context, stop their process trees on cancell
 
 On Unix platforms, transfer into the worktree-local binary uses process replacement. Windows does not support `syscall.Exec`, so bootstrap owns a child process group and propagates its status without duplicating its result. On cancellation it sends a scoped console break, allows up to two seconds for cleanup/result publication, then falls back to tree termination for direct finite work. Observer cancellation terminates only its local CLI, preserving daemon descendants; daemons use independent console groups. A missing console or unresponsive child can require forced cleanup; the existing execution ownership record remains the recovery authority.
 
+Windows locks mapped executables. For bare launch and `tui`, the Windows
+bootstrap parent copies the compiled adapter to a unique `.devflow/bin/dashboard-*`
+directory, sets `DEVFLOW_LOCAL_EXEC` to that exact image and removes the directory
+after the child returns. A second client can publish a rebuilt adapter over
+the cached `devflow-local.exe` while the first dashboard runs. Publication uses
+the bounded sharing retry for brief readers. The daemon still runs from its
+own image and checks the launch ID on owned shutdown.
+
 Current local binary location:
-- `<worktree>/.devflow/bin/devflow-local`
+- `<worktree>/.devflow/bin/devflow-local` (`devflow-local.exe` on Windows)
 
 Current generated build location:
 - `<worktree>/.devflow/localbuild/<worktree-hash>/`
@@ -948,6 +956,14 @@ Daemon startup is serialized by a per-instance file lock under worktree state so
 Each daemon launch has an immutable random ID. The starter retains it only after the child echoes it on the worktree socket. Bare launch passes this same client into the dashboard. Attaching to a running daemon grants no shutdown ownership. On quit, the receiving daemon checks the ID before entering full cleanup. A mismatch leaves the watch, execution lease and listener intact. Explicit operator stop-all addresses whichever daemon currently serves the worktree.
 
 The launcher lock serializes startup decisions. The child holds a separate lock across socket publication and final listener close, and publishes its own PID. A committed full stop finishes shutdown even if the caller disconnects during the response acknowledgement.
+
+The shutdown waits in `internal/shutdown` are nested. The default process grace
+is five seconds, followed by up to 500 ms to reap a forced kill. The daemon
+allows 10.5 seconds in total for active execution to finish, including output
+drain and retained run completion. Dashboard quit and binary replacement allow
+15.5 seconds for the stop request, including reconciliation and the response.
+These are bounded waits. A custom handle or slow storage can still exceed
+them. A timeout cannot authorize a replacement or prove that cleanup finished.
 
 An action that resumes the previous detached target preserves that live target's
 headless prompt policy. The foreground action's policy, deadline, cancellation

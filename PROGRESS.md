@@ -1,17 +1,23 @@
 # Progress
 
-Last updated: 2026-12-06
+Last updated: 2026-12-12
 
 ## Current Status
 
 - Phase: worktree and daemon lifecycle stability review
-- State: lifecycle preview, stop, TUI event reading and worktree identity corrections verified on macOS. Windows tests cross-compile. The dashboard ownership regression is fixed. The [idle-console investigation](docs_contributors/stability-handoffs.md#windows-idle-dashboard-exit) still needs a native Windows terminal.
+- State: Normal Windows dashboard bootstrap exposed a locked adapter during rebuild. The launcher and stop corrections have local regression coverage. Native CI runs on [PR #41](https://github.com/benjaco/devflow/pull/41). Physical idle input remains a [host investigation](docs_contributors/stability-handoffs.md#windows-idle-dashboard-exit).
 
 ## In Progress
 
-- Verify watch recovery and lifecycle/prompt integration after the rebase; retain upstream native Windows audit and CI-fixture corrections.
+- Check the post-fix matrix and verbose native Windows cases on PR #41.
 
 ## Completed
+
+- December stability follow-up
+  - Removed the test-only Windows adapter copy. The first native run failed on access denied before replacement, then reported EOF in fixture cleanup. Windows bootstrap now gives each dashboard a temporary image. Terminal regressions verify successful flush, unchanged execution lease, run, attempt and live PIDs, and owned quit. Migration teardown reacquires the listener lock.
+  - Reproduced an explicit stop conflict and failed dashboard quit with a child exhausting default process grace. Nested shutdown waits now allow escalation and finalization. The original intermittent stop remains unclassified.
+  - Reproduced the Linux setup symptom under shared registry contention on macOS. Isolated the fixture and verified both watch generations through flush. See [handoffs](docs_contributors/stability-handoffs.md) for limits and follow-up experiments.
+  - The baseline scan and first PR run flagged four Go standard library findings. Go 1.27.5 passed the scan. Normal and race suites, repeated terminal and daemon regressions, vet, Staticcheck, module and formatting checks, CLI/example builds, version and disposable doctor/run/status/stop JSON passed on macOS arm64. Local runs excluded real Delve (Developer Tools security disabled) and opt-in Docker/Payload E2Es.
 
 - Scoped in-process CLI and example fixture daemons to their owning tests and joined shutdown before temporary worktree removal. Updated the Go baseline and CI matrix to 1.27.4 and OpenTelemetry trace to 1.48.0 following the Windows listener lock and vulnerability scan failures.
 
@@ -1302,7 +1308,7 @@ Last updated: 2026-12-06
 
 ## Next Steps
 
-- Run the dashboard ownership regressions on native Windows and investigate the [idle-console report](docs_contributors/stability-handoffs.md#windows-idle-dashboard-exit).
+- Compare idle input in Windows Terminal and the affected IDE using the [idle-console handoff](docs_contributors/stability-handoffs.md#windows-idle-dashboard-exit).
 - Review the watch prerequisite recovery correction and confirm it on native Windows/Linux CI and the consuming application's rollback workflow.
 - Confirm the repository repair path diagnostics on the next native CI matrix run.
 - Confirm the PR #25 prompt teardown correction on the next native Windows CI run; the prior daemon fixture cleanup passes in that PR's initial Windows job.

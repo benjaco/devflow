@@ -388,17 +388,43 @@ Use file/channel handshakes for queued cancellation and child-process pauses, po
 
 ## Dashboard and lifecycle stability
 
-`TestBareDashboardEscapePreservesOwnedService` runs in the default suite. It
-launches the compiled bare CLI with a Go fixture in a controlling PTY or Windows
-ConPTY, waits for decoded input, checks the original daemon and service PIDs
-across dashboard and help Escape, then requires explicit quit to release both.
-The simulation tests separately control the decoder timer and fragment boundaries.
+The default Windows job runs the full suite first. After it passes, a verbose
+second pass names the dashboard, ownership, teardown and readiness cases
+individually. A failure on either pass fails the job.
+
+`TestBareDashboardEscapePreservesOwnedService` launches the compiled bare CLI
+under a controlling PTY or Windows ConPTY, waits for decoded dashboard and help
+Escape, and compares a successful flush and live lease before and after the
+keys. Explicit quit must release the daemon, service and lease. The simulation
+test idles the application and decoder for five virtual minutes before injecting
+fragmented input. Physical input provenance still needs the affected host.
 
 `TestBootstrapInspectionPreservesWatcherAfterAdapterRebuild` compares the live
 daemon, service, attempt and lease across previews after an adapter edit.
 Offline preview tests use retained state and check the daemon record.
 A disconnected-client test closes the socket before a full stop can reply.
 
-`TestDashboardQuitPreservesAnotherClientsWatch` quits a real dashboard after a second client replaces its daemon, both after an adapter rebuild and after an explicit stop and restart of the same binary. A third case attaches to an existing detached watch. Each case checks that the original watch lease, daemon PID, ready service PID and attempt survive quit and a subsequent flush. The Windows adapter-rebuild case runs the first client from its own executable copy so the test can replace the worktree adapter while the dashboard is open.
+`TestDashboardQuitPreservesAnotherClientsWatch` uses normal bootstrap for both
+clients, including on Windows. Cover an adapter rebuild, a same-binary stop
+and restart, and attachment to an existing detached watch. Require a synced
+flush that started no watch, the same daemon and ready service PIDs, run and
+attempt IDs, and a conflicting lease acquisition with the original token.
+Check that the parent removed its dashboard image. A failed rebuild or
+preparatory explicit stop occurs before the quit assertion.
+
+`TestStopWaitsForDefaultGraceEscalation` flushes a child that has signaled
+readiness, then exhausts the shutdown protocol's default grace. Both explicit
+stop and terminal quit must succeed, reap both processes, release ownership
+and leave the stopped attempt with complete logs.
+
+`TestMigrationCreateRunsActionJSON` reacquires the listener lock after the
+fixture daemon joins and before the worktree is removed. This catches open
+locks even on systems that permit unlinking the locked path.
+
+`TestConfirmedServiceExitAllowsLaterDaemonExecution` isolates the user cache
+and shared instance index. Flush the exact original watch before simulating
+service failure, then require a fresh, ready watch after confirmed cleanup.
+Setup failures report the flush, status and registration count. Failed joins
+also report the blocked goroutines.
 
 The daemon wire tests cover matching and stale launch IDs, response loss, and unscoped full-stop requests. The [Windows idle-console investigation](stability-handoffs.md#windows-idle-dashboard-exit) tracks the separate terminal input symptom.

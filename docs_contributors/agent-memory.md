@@ -40,6 +40,8 @@ Use this memory together with the subsystem docs. When a change affects one of t
 ## Working Mindset
 
 - A worktree socket can serve several successive daemons. Dashboard cleanup must carry the launch ID verified at spawn through to server-side stop admission. The run generation changes during one daemon’s lifetime.
+- Exercise the normal Windows bootstrap in terminal tests. A fixture-only executable copy hid an adapter publication failure while the dashboard was open. The bootstrap parent owns the session copy and its cleanup.
+- Keep process grace, forced-kill wait, daemon completion and outer client waits ordered through `internal/shutdown`. A process exit can precede log drainage, lease release and the terminal run record.
 - A preview must bypass daemon replacement even after an adapter rebuild. Ask the live daemon for its graph and active handles. Offline recovery planning uses the same planner on retained state. Prove both paths through the public CLI with a real service PID and execution lease.
 - Native Windows verification and the platform-skip audit are recorded in [windows-verification.md](windows-verification.md). Both `DEVFLOW_E2E_PAYLOAD=1` and `DEVFLOW_E2E_DOCKER=1` are needed for the full integration layer; fixture child/env switches are not suite opt-ins. Use bounded build concurrency on hosts with limited available commit memory. Symlink tests should attempt creation and skip only unavailable privilege, while Unix-only permission/filename semantics stay explicitly separate.
 - Migration-action relaunch must preserve the previous live watcher's headless prompt policy independently of the action's policy. Clear the completed action's run identity, deadline and cancellation when resuming development. The native Payload TUI authoring workflow caught the otherwise invisible regression: a later rename failed headlessly after the first successful migration.
@@ -210,8 +212,8 @@ Default verification:
 ```bash
 go test ./...
 go vet ./...
-go run honnef.co/go/tools/cmd/staticcheck@v0.8.1 ./...
-go run golang.org/x/vuln/cmd/govulncheck@v1.6.0 ./...
+go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 ```
 
 Useful command smoke checks:

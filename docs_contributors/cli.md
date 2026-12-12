@@ -120,7 +120,7 @@ Running bare `devflow` now acts as the default operator entry path:
 - the repo-local launcher rebuilds the bootstrap binary when the content build key for the core `devflow` source tree changes
 - requires `./devflow.project.go` in the selected worktree
 - compiles a worktree-local binary into `<worktree>/.devflow/bin/devflow-local` when the project file or Devflow version/source inputs are newer
-- `exec`s into that worktree-local binary for all normal commands
+- runs the compiled adapter. On Windows, bare launch and `tui` use a session copy so another client can rebuild the adapter while the dashboard stays open
 - chooses the project's preferred default target (`up`, `fullstack`, or the adapter-defined default)
 - ensures the per-worktree daemon is running
 - if no daemon-owned watch loop is active for that target, starts the default target in daemon-owned watch mode
@@ -691,6 +691,11 @@ The operator console includes:
 - primary live refresh from the daemon event subscription, with the persisted event stream at `.devflow/state/instances/<instance-id>/events.jsonl` as fallback
 
 Both `devflow tui` and bare `devflow` retain ownership of the specific daemon they start. On quit, a matching daemon performs full cleanup of its services and managed databases before shutting down. A replacement daemon ignores the old dashboard’s cleanup request and keeps its watch running. Quitting a dashboard attached to an existing detached watch prints its status and stop commands after restoring the terminal. An explicit `devflow stop --all` applies to the current worktree daemon.
+
+Quit and `stop --all` allow a service to exhaust its default grace period and
+escalate to forced termination before reporting the result. If the daemon still
+cannot confirm active-run completion, it reports an ownership conflict. Check
+`status --json` and the retained run before retrying cleanup.
 
 Dashboard quit bindings are `q` and `Ctrl+C`. Escape cancels an open dialog or
 closes help; on the dashboard it is ignored and logged as
