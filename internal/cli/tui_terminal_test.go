@@ -24,16 +24,9 @@ func TestBareDashboardEscapePreservesOwnedService(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
-	defer cancel()
 	log := filepath.Join(t.TempDir(), "terminal.log")
-	terminal := testutil.StartTerminal(t, ctx, buildBootstrapBinary(t), root, log, map[string]string{
-		envBootstrapEntry: "1", envBootstrapRoot: testutil.RepoRoot(t), "TERM": "xterm-256color",
-	})
-	t.Cleanup(func() {
-		stopJSONContractDaemon(t, root)
-		terminal.Stop(t)
-	})
+	t.Cleanup(func() { stopJSONContractDaemon(t, root) })
+	terminal := startDashboardTerminal(t, root, log)
 	tuiLog := instance.LogPath(root, id, "tui")
 	t.Cleanup(func() {
 		if t.Failed() {
@@ -45,8 +38,7 @@ func TestBareDashboardEscapePreservesOwnedService(t *testing.T) {
 	})
 	waitForLog := func(entry string, count int) {
 		t.Helper()
-		deadline, _ := ctx.Deadline()
-		waitForCondition(t, time.Until(deadline), func() bool {
+		waitForCondition(t, time.Minute, func() bool {
 			data, _ := os.ReadFile(tuiLog)
 			if !terminal.Alive() {
 				t.Fatalf("TUI exited waiting for %q: %v", entry, terminal.Wait())
@@ -55,19 +47,7 @@ func TestBareDashboardEscapePreservesOwnedService(t *testing.T) {
 		})
 	}
 	waitForLog("event=terminal_initialized", 1)
-	var service api.NodeStatus
-	waitForCondition(t, 30*time.Second, func() bool {
-		state, err := instance.LoadStatus(root, id)
-		if err != nil {
-			return false
-		}
-		service = state.Nodes["harmless"]
-		return service.Ready && service.PID > 0
-	})
-	owner, err := instance.LoadDaemon(root, id)
-	if err != nil || owner.PID <= 0 {
-		t.Fatalf("daemon identity: %+v, %v", owner, err)
-	}
+	before := flushDashboardWatch(t, root, id)
 	write := func(keys string) {
 		t.Helper()
 		if err := terminal.WriteString(keys); err != nil {
@@ -83,15 +63,18 @@ func TestBareDashboardEscapePreservesOwnedService(t *testing.T) {
 	waitForLog("modal=help", 1)
 	write("\x1b")
 	waitForLog("event=dashboard_escape_ignored", 2)
-	if !instance.ProcessAlive(owner.PID) || !instance.ProcessAlive(service.PID) {
-		t.Fatalf("Escape stopped the owned daemon %d or service %d", owner.PID, service.PID)
+	if after := flushDashboardWatch(t, root, id); after != before {
+		t.Fatalf("Escape changed the watch: before=%+v after=%+v", before, after)
 	}
 	write("q")
 	waitForCondition(t, 30*time.Second, func() bool {
-		return !terminal.Alive() && !instance.ProcessAlive(owner.PID) && !instance.ProcessAlive(service.PID)
+		return !terminal.Alive() && !instance.ProcessAlive(before.daemonPID) && !instance.ProcessAlive(before.servicePID)
 	})
 	if err := terminal.Wait(); err != nil {
 		t.Fatalf("explicit quit: %v", err)
+	}
+	if owner, err := execution.ReadOwner(root); err != nil || owner != nil {
+		t.Fatalf("owned quit left watch ownership: %+v, %v", owner, err)
 	}
 	data, err := os.ReadFile(tuiLog)
 	if err != nil || strings.Count(string(data), "event=tui_exit_requested") != 1 || !strings.Contains(string(data), "event=tui_exit_requested reason=quit_binding") {
@@ -109,13 +92,12 @@ func TestDashboardQuitPreservesAnotherClientsWatch(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			call := func(args ...string) string {
+			call := func(args ...string) {
 				t.Helper()
 				out, stderr, err := runJSONContractCommand(t, root, args...)
 				if err != nil {
 					t.Fatalf("%v: %v\n%s\n%s", args, err, out, stderr)
 				}
-				return out
 			}
 			var pids []int
 			t.Cleanup(func() {
@@ -129,52 +111,18 @@ func TestDashboardQuitPreservesAnotherClientsWatch(t *testing.T) {
 					return true
 				})
 			})
-			watchIdentity := func() (int, api.NodeStatus) {
+			watchIdentity := func() dashboardWatch {
 				t.Helper()
-				out := call("flush", "up", "--timeout", "30s", "--json")
-				var flush api.FlushResult
-				if err := json.Unmarshal([]byte(out), &flush); err != nil || !flush.Success || !flush.Synced || flush.Started || len(flush.Services) != 1 {
-					t.Fatalf("expected a successful flush of the existing watch: %v\n%s", err, out)
-				}
-				ref, err := instance.LoadDaemon(root, id)
-				if err != nil || ref.PID <= 0 {
-					t.Fatalf("daemon identity: %+v, %v", ref, err)
-				}
-				state, err := instance.LoadStatus(root, id)
-				if err != nil {
-					t.Fatal(err)
-				}
-				svc := state.Nodes["harmless"]
-				probe := flush.Services[0]
-				if !svc.Ready || svc.PID <= 0 || svc.AttemptID == "" || !probe.Ready || !probe.Alive || probe.PID != svc.PID || flush.RunID != svc.RunID {
-					t.Fatalf("service identity: %+v, flush: %s", svc, out)
-				}
-				pids = append(pids, ref.PID, svc.PID)
-				return ref.PID, svc
+				watch := flushDashboardWatch(t, root, id)
+				pids = append(pids, watch.daemonPID, watch.servicePID)
+				return watch
 			}
-			var expectedDaemon int
-			var expectedService api.NodeStatus
+			var expected dashboardWatch
 			if scenario == "preexisting_detached" {
 				call("watch", "up", "--detach", "--json")
-				expectedDaemon, expectedService = watchIdentity()
+				expected = watchIdentity()
 			}
-			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
-			t.Cleanup(cancel)
-			dashboardCLI := buildBootstrapBinary(t)
-			env := map[string]string{envBootstrapEntry: "1", envBootstrapRoot: testutil.RepoRoot(t), "TERM": "xterm-256color"}
-			terminal := testutil.StartTerminal(t, ctx, dashboardCLI, root, filepath.Join(t.TempDir(), "terminal.log"), env)
-			t.Cleanup(func() {
-				if terminal.Alive() {
-					// On Windows the bootstrap parent and the dashboard are distinct
-					// processes. Give the dashboard a chance to release its image.
-					_ = terminal.WriteString("q")
-					deadline := time.Now().Add(10 * time.Second)
-					for terminal.Alive() && time.Now().Before(deadline) {
-						time.Sleep(20 * time.Millisecond)
-					}
-				}
-				terminal.Stop(t)
-			})
+			terminal := startDashboardTerminal(t, root, filepath.Join(t.TempDir(), "terminal.log"))
 			waitForCondition(t, time.Minute, func() bool {
 				if !terminal.Alive() {
 					t.Fatalf("dashboard exited during startup: %v", terminal.Wait())
@@ -183,21 +131,17 @@ func TestDashboardQuitPreservesAnotherClientsWatch(t *testing.T) {
 				return strings.Contains(string(data), "event=terminal_initialized")
 			})
 			if scenario != "preexisting_detached" {
-				firstDaemon, firstService := watchIdentity()
+				first := watchIdentity()
 				if scenario == "adapter_replacement" {
 					writeLocalProjectFile(t, root, actionInspectionProjectSource+"\n// revision B\n")
 				} else {
 					call("stop", "--all", "--json")
 				}
 				call("watch", "up", "--detach", "--json")
-				expectedDaemon, expectedService = watchIdentity()
-				if expectedDaemon == firstDaemon || expectedService.PID == firstService.PID {
-					t.Fatalf("expected replacement of daemon %d and service %d, got %d and %d", firstDaemon, firstService.PID, expectedDaemon, expectedService.PID)
+				expected = watchIdentity()
+				if first.daemonPID == expected.daemonPID || first.servicePID == expected.servicePID || first.lease == expected.lease {
+					t.Fatalf("expected a new daemon, service and lease: first=%+v replacement=%+v", first, expected)
 				}
-			}
-			owner, err := execution.ReadOwner(root)
-			if err != nil || owner == nil || owner.PID != expectedDaemon {
-				t.Fatalf("watch owner: %+v, %v", owner, err)
 			}
 			if err := terminal.WriteString("q"); err != nil {
 				t.Fatal(err)
@@ -206,23 +150,77 @@ func TestDashboardQuitPreservesAnotherClientsWatch(t *testing.T) {
 			if err := terminal.Wait(); err != nil {
 				t.Fatalf("dashboard quit: %v", err)
 			}
-			if !instance.ProcessAlive(expectedDaemon) || !instance.ProcessAlive(expectedService.PID) {
-				t.Fatalf("dashboard quit stopped another client's daemon %d or service %d", expectedDaemon, expectedService.PID)
+			if !instance.ProcessAlive(expected.daemonPID) || !instance.ProcessAlive(expected.servicePID) {
+				t.Fatalf("dashboard quit stopped another client's watch: %+v", expected)
 			}
-			// A live PID or retained status alone does not establish that the same
-			// watcher still owns the lease and can service requests.
-			after, service := watchIdentity()
-			if after != expectedDaemon || service.PID != expectedService.PID || service.AttemptID != expectedService.AttemptID || service.RunID != expectedService.RunID {
-				t.Fatalf("watch replaced during quit: daemon=%d service=%+v", after, service)
+			if after := watchIdentity(); after != expected {
+				t.Fatalf("watch replaced during quit: before=%+v after=%+v", expected, after)
 			}
-			lease, err := execution.Acquire(root, execution.Owner{Kind: "dashboard-quit-test"})
-			if lease != nil {
-				_ = lease.Release()
-			}
-			var conflict *execution.ConflictError
-			if !errors.As(err, &conflict) || conflict.RecoveryRequired || conflict.Owner == nil || conflict.Owner.Token != owner.Token {
-				t.Fatalf("original watch lease was lost: %v", err)
+			if images, err := filepath.Glob(filepath.Join(root, ".devflow", "bin", "dashboard-*")); err != nil || len(images) != 0 {
+				t.Fatalf("dashboard left executable copies: %v, %v", images, err)
 			}
 		})
 	}
+}
+
+func startDashboardTerminal(t *testing.T, root, log string) *testutil.Terminal {
+	t.Helper()
+	// Keep the parent alive until cleanup can quit the Windows dashboard child.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	t.Cleanup(cancel)
+	terminal := testutil.StartTerminal(t, ctx, buildBootstrapBinary(t), root, log, map[string]string{
+		envBootstrapEntry: "1", envBootstrapRoot: testutil.RepoRoot(t), "TERM": "xterm-256color",
+	})
+	t.Cleanup(func() {
+		if terminal.Alive() {
+			_ = terminal.WriteString("q")
+			deadline := time.Now().Add(10 * time.Second)
+			for terminal.Alive() && time.Now().Before(deadline) {
+				time.Sleep(20 * time.Millisecond)
+			}
+		}
+		terminal.Stop(t)
+	})
+	return terminal
+}
+
+type dashboardWatch struct {
+	daemonPID, servicePID   int
+	runID, attemptID, lease string
+}
+
+// Flush can start a missing watch. Check the reply and the live lock so a
+// new watch or a retained snapshot cannot pass for the original execution.
+func flushDashboardWatch(t *testing.T, root, id string) dashboardWatch {
+	t.Helper()
+	out, stderr, err := runJSONContractCommand(t, root, "flush", "up", "--timeout", "30s", "--json")
+	if err != nil {
+		t.Fatalf("flush: %v\n%s\n%s", err, out, stderr)
+	}
+	var flush api.FlushResult
+	if err := json.Unmarshal([]byte(out), &flush); err != nil || !flush.Success || !flush.Synced || flush.Started || len(flush.Services) != 1 {
+		t.Fatalf("expected a successful flush of the existing watch: %v\n%s", err, out)
+	}
+	ref, err := instance.LoadDaemon(root, id)
+	if err != nil || ref.PID <= 0 {
+		t.Fatalf("daemon identity: %+v, %v", ref, err)
+	}
+	state, err := instance.LoadStatus(root, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := state.Nodes["harmless"]
+	probe := flush.Services[0]
+	if !svc.Ready || svc.PID <= 0 || svc.AttemptID == "" || svc.RunID == "" || !probe.Ready || !probe.Alive || probe.PID != svc.PID || flush.RunID != svc.RunID {
+		t.Fatalf("service identity: %+v, flush: %s", svc, out)
+	}
+	lease, err := execution.Acquire(root, execution.Owner{Kind: "dashboard-test"})
+	if lease != nil {
+		_ = lease.Release()
+	}
+	var conflict *execution.ConflictError
+	if !errors.As(err, &conflict) || conflict.RecoveryRequired || conflict.Owner == nil || conflict.Owner.PID != ref.PID || conflict.Owner.Token == "" {
+		t.Fatalf("watch lease not held by daemon %d: %v", ref.PID, err)
+	}
+	return dashboardWatch{daemonPID: ref.PID, servicePID: svc.PID, runID: svc.RunID, attemptID: svc.AttemptID, lease: conflict.Owner.Token}
 }

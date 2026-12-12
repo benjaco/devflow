@@ -16,6 +16,7 @@ import (
 
 	"github.com/benjaco/devflow/internal/adaptersource"
 	"github.com/benjaco/devflow/internal/clierror"
+	"github.com/benjaco/devflow/internal/fsutil"
 	"github.com/benjaco/devflow/internal/lock"
 	"github.com/benjaco/devflow/internal/projectversion"
 	"github.com/benjaco/devflow/internal/version"
@@ -58,6 +59,20 @@ func (a *App) execLocalProject(args []string, worktree string) error {
 	localBinary, err := ensureLocalProjectBinary(a.context(), bootstrapRoot, worktree)
 	if err != nil {
 		return err
+	}
+	if runtime.GOOS == "windows" && (len(args) == 0 || args[0] == "tui") {
+		// A mapped Windows image cannot be replaced. Keep the cached adapter
+		// available for rebuilds while this dashboard is open.
+		dir, err := os.MkdirTemp(filepath.Dir(localBinary), "dashboard-*")
+		if err != nil {
+			return clierror.Wrap(err, "bootstrap_failed", "bootstrap")
+		}
+		defer os.RemoveAll(dir)
+		image := filepath.Join(dir, filepath.Base(localBinary))
+		if err := fsutil.CopyFile(localBinary, image); err != nil {
+			return clierror.Wrap(err, "bootstrap_failed", "bootstrap")
+		}
+		localBinary = image
 	}
 	if a.githubCI && a.githubDebug {
 		githubWriteDebug(a.progressWriter(), "bootstrap adapter ready binary=%q", localBinary)
@@ -424,7 +439,7 @@ func buildLocalProjectBinary(ctx context.Context, bootstrapRoot, worktree string
 			return clierror.Wrap(err, "project_version_mismatch", "bootstrap")
 		}
 	}
-	if err := os.Rename(tmpTarget, target); err != nil {
+	if err := fsutil.Rename(ctx, tmpTarget, target); err != nil {
 		_ = os.Remove(tmpTarget)
 		return err
 	}
