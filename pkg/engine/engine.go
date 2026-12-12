@@ -897,7 +897,7 @@ func (e *Engine) executeTask(ctx context.Context, state *runState, rt *project.R
 			state.setErrorState(task.Name, ctx, "", err, 0)
 			return taskResult{name: task.Name, err: err}
 		}
-		task.Ready = state.trackAttemptReadiness(rt.AttemptID, task.Ready)
+		task.Ready = state.trackAttemptReadiness(taskRuntime, task)
 		if err := e.awaitServiceReady(ctx, taskRuntime, task, handle, state.req.session); err != nil {
 			err = errors.Join(err, state.stopServices(state.req, []string{task.Name}))
 			state.setErrorState(task.Name, ctx, "", err, 0)
@@ -1505,6 +1505,10 @@ func (s *runState) removeServiceGeneration(task string, generation uint64) bool 
 	delete(s.services, task)
 	delete(s.inst.Processes, task)
 	node := s.status[task]
+	if output := s.attemptOutputs[node.AttemptID]; output != nil {
+		// A stalled log writer can outlive the service.
+		output.readinessEnv = nil
+	}
 	node.PID = 0
 	node.Ready = false
 	s.status[task] = node
@@ -2060,7 +2064,7 @@ func (e *Engine) evaluateFlushService(ctx context.Context, req Request, baseRT *
 	rt := baseRT.WithTask(task.Name, node.LogPath)
 	rt.RunID = req.RunID
 	rt.AttemptID = node.AttemptID
-	task.Ready = state.trackAttemptReadiness(node.AttemptID, task.Ready)
+	task.Ready = state.trackAttemptReadiness(rt, task)
 	ready := make(chan error, 1)
 	go func() { ready <- task.Ready(readyCtx, rt) }()
 	// Flush can probe the same generation repeatedly. Poll Alive rather than

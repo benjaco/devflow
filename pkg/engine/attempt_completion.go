@@ -13,6 +13,7 @@ type attemptOutput struct {
 	task              string
 	callbackReturned  bool
 	readinessInFlight int
+	readinessEnv      map[string]string
 	resources         []attemptResource
 }
 
@@ -21,7 +22,8 @@ type attemptResource struct {
 	done   <-chan struct{}
 }
 
-func (s *runState) trackAttemptReadiness(attemptID string, ready project.ReadyFunc) project.ReadyFunc {
+func (s *runState) trackAttemptReadiness(rt *project.Runtime, task project.Task) project.ReadyFunc {
+	ready := task.Ready
 	if ready == nil {
 		return nil
 	}
@@ -29,9 +31,18 @@ func (s *runState) trackAttemptReadiness(attemptID string, ready project.ReadyFu
 	// before a probe even starts, and a long watch can run many flush probes.
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	output := s.attemptOutputs[attemptID]
+	output := s.attemptOutputs[rt.AttemptID]
 	if output == nil {
 		return ready
+	}
+	// Startup sees BeforeRun's private environment. Each flush must probe
+	// that same service without replaying the hook or sharing writable maps.
+	if s.req.Mode == api.ModeWatch && task.BeforeRun != nil {
+		if output.readinessEnv == nil {
+			output.readinessEnv = cloneMap(rt.Env)
+		} else {
+			rt.Env = cloneMap(output.readinessEnv)
+		}
 	}
 	output.readinessInFlight++
 	return func(ctx context.Context, rt *project.Runtime) error {
