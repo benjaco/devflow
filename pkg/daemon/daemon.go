@@ -1161,7 +1161,7 @@ func (s *Server) beginRunLocked(ctx context.Context, projectName string, p proje
 	if err != nil {
 		return nil, err
 	}
-	if err := s.recordRun(projectName, target, mode, maxParallel, detached); err != nil {
+	if err := s.recordRun(ctx, projectName, target, mode, maxParallel, detached); err != nil {
 		_ = lease.Release()
 		return nil, err
 	}
@@ -1480,8 +1480,8 @@ func (s *Server) validateStopInventory(required bool) error {
 	return nil
 }
 
-func (s *Server) recordRun(projectName, target string, mode api.RunMode, maxParallel int, detached bool) error {
-	inst, err := instance.Resolve(s.worktree, filepath.Base(s.worktree))
+func (s *Server) recordRun(ctx context.Context, projectName, target string, mode api.RunMode, maxParallel int, detached bool) error {
+	inst, err := instance.ResolveContext(ctx, s.worktree, filepath.Base(s.worktree))
 	if err != nil {
 		return err
 	}
@@ -1641,7 +1641,7 @@ func (s *Server) stopWorkLocked(ctx context.Context, all bool, task string) (_ *
 		if err != nil {
 			return nil, err
 		}
-		inst, err = instance.Resolve(s.worktree, filepath.Base(s.worktree))
+		inst, err = instance.ResolveContext(ctx, s.worktree, filepath.Base(s.worktree))
 	}
 	if err != nil {
 		return nil, err

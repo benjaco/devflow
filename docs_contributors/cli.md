@@ -40,6 +40,10 @@ Line-mode logs and attached watch use JSONL: each record occupies one line, incl
 
 `App.Context`, Ctrl+C and termination signals propagate to direct CI, validation, bootstrap compilation and local lock waits, repository repair, CLI installers and client waits. A canceled adapter build does not publish its temporary binary/key. Finite subprocess and Git cancellation stops their process trees. Unix bootstrap transfers into the local binary; Windows owns a child process and preserves its exit/result ownership. Cancelling a log reader, watch subscription or flush wait leaves the daemon's development execution running. Execution deadlines and `runs cancel <run-id>` address the operation itself; cancellation of a client wait alone does not cancel server work. A cancel response acknowledges the request; `runs show` supplies the eventual cleanup and terminal result.
 
+When another worktree is updating the shared instance index, an already
+registered worktree can start with its existing mapping. Run cancellation
+and operation deadlines also interrupt a pending first registration.
+
 Implemented commands:
 
 - `devflow` (default launcher behavior)

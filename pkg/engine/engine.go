@@ -411,7 +411,7 @@ func acquireExecution(ctx context.Context, req Request) (*execution.Lease, func(
 }
 
 func (e *Engine) prepareExecution(ctx context.Context, req Request) (*api.Instance, *runState, *project.Runtime, error) {
-	inst, err := instance.Resolve(req.Worktree, filepath.Base(req.Worktree))
+	inst, err := instance.ResolveContext(ctx, req.Worktree, filepath.Base(req.Worktree))
 	if err != nil {
 		return nil, nil, nil, err
 	}
