@@ -31,9 +31,9 @@ func TestProjectVersionHandoffAcceptsFutureCommand(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(source, "cmd", "devflow"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	writeTestFile(t, filepath.Join(source, "go.mod"), "module github.com/benjaco/devflow\n\ngo 1.27.4\n")
+	writeTestFile(t, filepath.Join(source, "go.mod"), "module github.com/benjaco/devflow\n\ngo 1.27.5\n")
 	writeTestFile(t, filepath.Join(source, "cmd", "devflow", "main.go"), fmt.Sprintf(projectVersionCommandSource, "selected future runtime"))
-	writeTestFile(t, filepath.Join(worktree, "go.mod"), fmt.Sprintf("module example.com/project\n\ngo 1.27.4\n\nrequire github.com/benjaco/devflow v0.1.0\n\nreplace github.com/benjaco/devflow => %q\n", filepath.ToSlash(source)))
+	writeTestFile(t, filepath.Join(worktree, "go.mod"), fmt.Sprintf("module example.com/project\n\ngo 1.27.5\n\nrequire github.com/benjaco/devflow v0.1.0\n\nreplace github.com/benjaco/devflow => %q\n", filepath.ToSlash(source)))
 	writeTestFile(t, filepath.Join(worktree, "go.sum"), "")
 
 	args := []string{"future-command", "--future-mode", "new value", "--json"}
@@ -72,9 +72,9 @@ func TestProjectVersionHandoffRoutesInvocations(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(source, "cmd", "devflow"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	writeTestFile(t, filepath.Join(source, "go.mod"), "module github.com/benjaco/devflow\n\ngo 1.27.4\n")
+	writeTestFile(t, filepath.Join(source, "go.mod"), "module github.com/benjaco/devflow\n\ngo 1.27.5\n")
 	writeTestFile(t, filepath.Join(source, "cmd", "devflow", "main.go"), fmt.Sprintf(projectVersionCommandSource, "project owns parsing"))
-	writeTestFile(t, filepath.Join(worktree, "go.mod"), fmt.Sprintf("module example.com/project\n\ngo 1.27.4\n\nrequire github.com/benjaco/devflow v0.1.0\n\nreplace github.com/benjaco/devflow => %q\n", filepath.ToSlash(source)))
+	writeTestFile(t, filepath.Join(worktree, "go.mod"), fmt.Sprintf("module example.com/project\n\ngo 1.27.5\n\nrequire github.com/benjaco/devflow v0.1.0\n\nreplace github.com/benjaco/devflow => %q\n", filepath.ToSlash(source)))
 	writeTestFile(t, filepath.Join(worktree, "go.sum"), "")
 	writeTestFile(t, filepath.Join(otherDirectory, "go.mod"), "invalid unrelated module\n")
 	// Only metadata is needed to route historical/recovery commands by instance;
@@ -147,11 +147,11 @@ func TestProjectVersionHandoffCachesAndRefreshesSelectedSource(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(source, "cmd", "devflow"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	writeTestFile(t, filepath.Join(source, "go.mod"), "module github.com/benjaco/devflow\n\ngo 1.27.4\n")
+	writeTestFile(t, filepath.Join(source, "go.mod"), "module github.com/benjaco/devflow\n\ngo 1.27.5\n")
 	sourcePath := filepath.Join(source, "cmd", "devflow", "main.go")
 	writeTestFile(t, sourcePath, fmt.Sprintf(projectVersionCommandSource, "first version"))
 	modulePath := filepath.Join(worktree, "go.mod")
-	module := fmt.Sprintf("module example.com/project\n\ngo 1.27.4\n\nrequire github.com/benjaco/devflow v0.1.0\n\nreplace github.com/benjaco/devflow => %q\n", filepath.ToSlash(source))
+	module := fmt.Sprintf("module example.com/project\n\ngo 1.27.5\n\nrequire github.com/benjaco/devflow v0.1.0\n\nreplace github.com/benjaco/devflow => %q\n", filepath.ToSlash(source))
 	writeTestFile(t, modulePath, module)
 	writeTestFile(t, filepath.Join(worktree, "go.sum"), "")
 	launcher := buildBootstrapBinary(t)
@@ -282,7 +282,7 @@ func TestProjectVersionHandoffRunsRealAdapterAndReportsVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	worktree := t.TempDir()
-	module := fmt.Sprintf("module example.com/pinned-project\n\ngo 1.27.4\n\nrequire github.com/benjaco/devflow v0.1.0\n\nreplace github.com/benjaco/devflow => %q\n", filepath.ToSlash(source))
+	module := fmt.Sprintf("module example.com/pinned-project\n\ngo 1.27.5\n\nrequire github.com/benjaco/devflow v0.1.0\n\nreplace github.com/benjaco/devflow => %q\n", filepath.ToSlash(source))
 	writeTestFile(t, filepath.Join(worktree, "go.mod"), module)
 	writeTestFile(t, filepath.Join(worktree, "go.sum"), "")
 	writeTestFile(t, filepath.Join(worktree, localProjectFile), localProjectSource("pinned-real-project", "verify"))
@@ -367,7 +367,7 @@ func TestProjectVersionHandoffRunsRealAdapterAndReportsVersion(t *testing.T) {
 
 	// An explicit source-development override wins even when the project pin
 	// points at a checkout that is unavailable on this machine.
-	module = fmt.Sprintf("module example.com/pinned-project\n\ngo 1.27.4\n\nrequire github.com/benjaco/devflow v0.1.0\n\nreplace github.com/benjaco/devflow => %q\n", filepath.ToSlash(filepath.Join(worktree, "unavailable-devflow")))
+	module = fmt.Sprintf("module example.com/pinned-project\n\ngo 1.27.5\n\nrequire github.com/benjaco/devflow v0.1.0\n\nreplace github.com/benjaco/devflow => %q\n", filepath.ToSlash(filepath.Join(worktree, "unavailable-devflow")))
 	writeTestFile(t, filepath.Join(worktree, "go.mod"), module)
 	writeTestFile(t, filepath.Join(worktree, localProjectFile), localProjectSource("pinned-real-project", "verify"))
 	t.Setenv(envBootstrapRoot, source)
@@ -398,13 +398,13 @@ func TestProjectVersionPreparationHonorsProgress(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(source, "cmd", "devflow"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	writeTestFile(t, filepath.Join(source, "go.mod"), "module github.com/benjaco/devflow\n\ngo 1.27.4\n")
+	writeTestFile(t, filepath.Join(source, "go.mod"), "module github.com/benjaco/devflow\n\ngo 1.27.5\n")
 	writeTestFile(t, filepath.Join(source, "cmd", "devflow", "main.go"), fmt.Sprintf(projectVersionCommandSource, "prepared runtime"))
 	launcher := buildBootstrapBinary(t)
 	for _, progress := range []string{"quiet", "states"} {
 		t.Run(progress, func(t *testing.T) {
 			worktree := t.TempDir()
-			writeTestFile(t, filepath.Join(worktree, "go.mod"), fmt.Sprintf("module example.com/project\n\ngo 1.27.4\n\nrequire github.com/benjaco/devflow v0.1.0\n\nreplace github.com/benjaco/devflow => %q\n", filepath.ToSlash(source)))
+			writeTestFile(t, filepath.Join(worktree, "go.mod"), fmt.Sprintf("module example.com/project\n\ngo 1.27.5\n\nrequire github.com/benjaco/devflow v0.1.0\n\nreplace github.com/benjaco/devflow => %q\n", filepath.ToSlash(source)))
 			args := []string{"run", "verify", "--ci", "--progress", progress, "--json"}
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer cancel()
@@ -482,8 +482,8 @@ func TestProjectVersionNestedGlobalInvocationSelectsItsOwnProject(t *testing.T) 
 	if err := os.MkdirAll(filepath.Join(secondSource, "cmd", "devflow"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	writeTestFile(t, filepath.Join(firstSource, "go.mod"), "module github.com/benjaco/devflow\n\ngo 1.27.4\n")
-	writeTestFile(t, filepath.Join(secondSource, "go.mod"), "module github.com/benjaco/devflow\n\ngo 1.27.4\n")
+	writeTestFile(t, filepath.Join(firstSource, "go.mod"), "module github.com/benjaco/devflow\n\ngo 1.27.5\n")
+	writeTestFile(t, filepath.Join(secondSource, "go.mod"), "module github.com/benjaco/devflow\n\ngo 1.27.5\n")
 	writeTestFile(t, filepath.Join(firstSource, "cmd", "devflow", "main.go"), `package main
 
 import (
@@ -504,8 +504,8 @@ func main() {
 }
 `)
 	writeTestFile(t, filepath.Join(secondSource, "cmd", "devflow", "main.go"), fmt.Sprintf(projectVersionCommandSource, "second project's runtime"))
-	writeTestFile(t, filepath.Join(firstWorktree, "go.mod"), fmt.Sprintf("module example.com/first\n\ngo 1.27.4\n\nrequire github.com/benjaco/devflow v0.1.0\n\nreplace github.com/benjaco/devflow => %q\n", filepath.ToSlash(firstSource)))
-	writeTestFile(t, filepath.Join(secondWorktree, "go.mod"), fmt.Sprintf("module example.com/second\n\ngo 1.27.4\n\nrequire github.com/benjaco/devflow v0.2.0\n\nreplace github.com/benjaco/devflow => %q\n", filepath.ToSlash(secondSource)))
+	writeTestFile(t, filepath.Join(firstWorktree, "go.mod"), fmt.Sprintf("module example.com/first\n\ngo 1.27.5\n\nrequire github.com/benjaco/devflow v0.1.0\n\nreplace github.com/benjaco/devflow => %q\n", filepath.ToSlash(firstSource)))
+	writeTestFile(t, filepath.Join(secondWorktree, "go.mod"), fmt.Sprintf("module example.com/second\n\ngo 1.27.5\n\nrequire github.com/benjaco/devflow v0.2.0\n\nreplace github.com/benjaco/devflow => %q\n", filepath.ToSlash(secondSource)))
 	launcher := buildBootstrapBinary(t)
 	t.Setenv("DEVFLOW_TEST_PROJECT_VERSION_LAUNCHER", launcher)
 	t.Setenv("DEVFLOW_TEST_PROJECT_VERSION_CHILD_WORKTREE", secondWorktree)
