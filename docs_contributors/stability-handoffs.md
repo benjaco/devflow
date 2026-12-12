@@ -89,3 +89,35 @@ both the original and replacement watches. If setup fails again, retain its
 status and join stack. No registration points to initialization or admission.
 A registered handle and pending status point to readiness or persistence.
 Compare under concurrent package load with the isolated run.
+
+## Restart confirmation setup
+
+The first local normal suite after the drain fix ran alongside the race suite
+and missed the restart confirmation on macOS. The test expects confirmation
+then selection. Before fixture isolation, holding the disposable user
+`instance-index.lock` for 2.5 seconds at the replacement engine's Git lookup
+reproduced the two-second timeout. The syscall trace attributed 2.50 seconds
+to `registerIndex` before the callback. With a private index the same probe
+passed in 0.46 seconds. The original run had no trace.
+
+Run `go test -race -count=20 ./pkg/daemon -run '^TestLifecycleReplacementPreservesExplicitPromptPolicy$/^restart$'`.
+On recurrence, capture a Go execution trace. One task call points to startup
+or admission. Two calls warrant checking the replacement run's pending prompts
+and any `interaction_required` error before attributing the timeout to policy.
+
+## Adapter inspection timeout on macOS
+
+One macOS arm64 race suite running alongside the normal suite timed out at
+90 seconds in `TestBootstrapInspectionPreservesWatcherAfterAdapterRebuild/metadata`.
+After changing the action label, `action list --json` should return the new
+label while preserving the original watcher. Both streams were empty. The
+test never reached preview or ownership checks for this edit.
+
+Run `go test -race -count=8 -v ./internal/cli -run '^TestBootstrapInspectionPreservesWatcherAfterAdapterRebuild$'`
+alongside the same command without `-race`. All 16 follow-ups passed. Sampling
+the process tree every 200 ms showed bootstrap lifetimes up to 3.22 seconds.
+On recurrence, sample the test's child and descendants during the stall.
+A running Go builder or linker places the delay before publication. With no
+builder, check for a bootstrap lock wait versus a process already executing
+`devflow-local`. Capture the generated build directory and adapter identity
+before cleanup. The failure output alone cannot identify the waiting stage.

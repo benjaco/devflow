@@ -433,4 +433,9 @@ service failure, then require a fresh, ready watch after confirmed cleanup.
 Setup failures report the flush, status and registration count. Failed joins
 also report the blocked goroutines.
 
+`TestLifecycleReplacementPreservesExplicitPromptPolicy` also isolates the
+instance index. A timeout with only the initial task call means replacement
+has yet to reach the prompt callback. Require both the confirmation and the
+selection with their original answer checks.
+
 The daemon wire tests cover matching and stale launch IDs, response loss, and unscoped full-stop requests. The [Windows idle-console investigation](stability-handoffs.md#windows-idle-dashboard-exit) tracks the separate terminal input symptom.
