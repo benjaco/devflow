@@ -966,6 +966,16 @@ Each daemon launch has an immutable random ID. The starter retains it only after
 
 The launcher lock serializes startup decisions. The child holds a separate lock across socket publication and final listener close, and publishes its own PID. A committed full stop finishes shutdown even if the caller disconnects during the response acknowledgement.
 
+For a task stop, the daemon captures the active controller and releases the
+transition mutex before waiting on it. The controller may still be waiting
+for service readiness or an operator answer. This lets a full stop cancel
+that watch. Only the owning engine persists the stopped generation. Applying
+a delayed reply by task name could mark a ready replacement stopped.
+
+For services using ordinary pipes, both streams can reach EOF while the
+process is still alive. Read the intentional stop flag after process wait
+returns so that a later stop signal is classified correctly.
+
 The shutdown waits in `internal/shutdown` are nested. The default process grace
 is five seconds, followed by up to 500 ms to reap a forced kill. The daemon
 allows 10.5 seconds in total for active execution to finish, including output

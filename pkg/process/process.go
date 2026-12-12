@@ -204,7 +204,9 @@ func Start(ctx context.Context, spec CommandSpec) (*Handle, error) {
 	}
 	go func() {
 		wg.Wait()
-		waitErr := normalizeStopError(handle.stopRequestedValue(), cmd.Wait())
+		// A service can close both pipes long before Stop signals it.
+		waitErr := cmd.Wait()
+		waitErr = normalizeStopError(handle.stopRequestedValue(), waitErr)
 		err := errors.Join(waitErr, scanErrs[0], scanErrs[1])
 		_ = closeWriter()
 		waitCh <- err

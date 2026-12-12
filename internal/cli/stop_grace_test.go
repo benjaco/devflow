@@ -12,8 +12,85 @@ import (
 	"github.com/benjaco/devflow/internal/execution"
 	"github.com/benjaco/devflow/internal/testutil"
 	"github.com/benjaco/devflow/pkg/api"
+	"github.com/benjaco/devflow/pkg/daemon"
 	"github.com/benjaco/devflow/pkg/instance"
 )
+
+func TestStopAllInterruptsQueuedTaskStop(t *testing.T) {
+	isolateJSONContractState(t)
+	id, root, err := instance.IDForWorktree(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeLocalProjectFile(t, root, strings.Replace(actionInspectionProjectSource,
+		".RestartNever()", `.RestartNever().ReadyFile("release").ReadyTimeout(time.Minute)`, 1))
+	t.Cleanup(func() { stopJSONContractDaemon(t, root) })
+	out, stderr, err := runJSONContractCommand(t, root, "watch", "up", "--detach", "--json")
+	var watch daemon.StartResult
+	if err != nil || json.Unmarshal([]byte(out), &watch) != nil || !watch.Accepted {
+		t.Fatalf("watch setup: %v\n%s\n%s", err, out, stderr)
+	}
+	var pid int
+	waitForCondition(t, 30*time.Second, func() bool {
+		status, err := instance.LoadStatus(root, id)
+		if err != nil || status.RunID != watch.RunID {
+			return false
+		}
+		service := status.Nodes["harmless"]
+		pid = service.PID
+		return !service.Ready && pid > 0 && instance.ProcessAlive(pid)
+	})
+	type reply struct {
+		data []byte
+		err  error
+	}
+	stop := func(args ...string) <-chan reply {
+		cmd := jsonContractCommand(t, t.Context(), root, append([]string{"stop", "--json"}, args...)...)
+		done := make(chan reply, 1)
+		go func() {
+			defer close(done)
+			data, err := cmd.CombinedOutput()
+			done <- reply{data, err}
+		}()
+		t.Cleanup(func() { <-done })
+		return done
+	}
+	// On failure let readiness finish so even a wedged daemon can be reaped.
+	defer os.WriteFile(filepath.Join(root, "release"), nil, 0600)
+	task := stop("--task", "harmless")
+	waitForCondition(t, 30*time.Second, func() bool {
+		data, _ := os.ReadFile(instance.LogPath(root, id, "daemon"))
+		return strings.Contains(string(data), "event=daemon_stop_requested") && strings.Contains(string(data), "all=false")
+	})
+	select {
+	case got := <-task:
+		t.Fatalf("task stop returned before readiness: %v %s", got.err, got.data)
+	default:
+	}
+	select {
+	case got := <-stop("--all"):
+		var result daemon.StopResult
+		if got.err != nil || json.Unmarshal(got.data, &result) != nil || result.Lifecycle == nil || !result.Lifecycle.Success || !slices.Contains(result.Stopped, "daemon") {
+			t.Fatalf("stop --all failed: %v %s", got.err, got.data)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("stop --all blocked behind task stop during readiness")
+	}
+	select {
+	case got := <-task:
+		if got.err == nil {
+			t.Fatalf("interrupted task stop claimed success: %s", got.data)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("task stop did not return after shutdown")
+	}
+	waitForCondition(t, 10*time.Second, func() bool {
+		return !instance.ProcessAlive(watch.DaemonPID) && !instance.ProcessAlive(pid)
+	})
+	if owner, err := execution.ReadOwner(root); err != nil || owner != nil {
+		t.Fatalf("shutdown left watch ownership: %+v %v", owner, err)
+	}
+}
 
 func TestStopWaitsForDefaultGraceEscalation(t *testing.T) {
 	for _, via := range []string{"stop_all", "dashboard_quit"} {

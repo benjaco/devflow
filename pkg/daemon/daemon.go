@@ -1604,7 +1604,8 @@ func (s *Server) flush(ctx context.Context, projectName, target string, timeout 
 
 func (s *Server) stopWork(ctx context.Context, all bool, task string) (*StopResult, error) {
 	s.transitionMu.Lock()
-	defer s.transitionMu.Unlock()
+	unlock := sync.OnceFunc(s.transitionMu.Unlock)
+	defer unlock()
 	// A second request can already be queued on the old listener when the
 	// first stop commits. It must not read or clear the next daemon's state.
 	if s.closing {
@@ -1613,14 +1614,14 @@ func (s *Server) stopWork(ctx context.Context, all bool, task string) (*StopResu
 		}
 		return nil, errors.New("daemon is shutting down")
 	}
-	result, err := s.stopWorkLocked(ctx, all, task)
+	result, err := s.stopWorkLocked(ctx, all, task, unlock)
 	if all && err == nil {
 		s.closing = true
 	}
 	return result, err
 }
 
-func (s *Server) stopWorkLocked(ctx context.Context, all bool, task string) (_ *StopResult, resultErr error) {
+func (s *Server) stopWorkLocked(ctx context.Context, all bool, task string, unlock func()) (_ *StopResult, resultErr error) {
 	s.generation++
 	var mutationLease *execution.Lease
 	var stopped []string
@@ -1724,7 +1725,12 @@ func (s *Server) stopWorkLocked(ctx context.Context, all bool, task string) (_ *
 		s.mu.Lock()
 		active := s.active
 		s.mu.Unlock()
-		if active == nil || active.controller == nil {
+		controlled := active != nil && active.controller != nil
+		if controlled {
+			// A watch waiting for readiness or a prompt cannot accept controller
+			// commands yet. Full stop must still be able to cancel that watch.
+			unlock()
+		} else {
 			if mutationLease == nil {
 				mutationLease, _, err = s.acquireStopLease(ctx, false)
 				if err != nil {
@@ -1735,7 +1741,7 @@ func (s *Server) stopWorkLocked(ctx context.Context, all bool, task string) (_ *
 			mutationStarted = true
 		}
 		for _, name := range plan.ProcessesToStop {
-			if active != nil && active.controller != nil {
+			if controlled {
 				change, stopErr := active.controller.Stop(ctx, name)
 				if stopErr != nil {
 					lifecycle.Success = false
@@ -1768,7 +1774,11 @@ func (s *Server) stopWorkLocked(ctx context.Context, all bool, task string) (_ *
 		}
 		lifecycle.Stopped = uniqueSortedStrings(lifecycle.Stopped)
 		lifecycle.Affected = uniqueSortedStrings(lifecycle.Affected)
-		_ = markStoppedNodes(s.worktree, s.instanceID, lifecycle.Stopped)
+		// The controller already persisted the exact stopped generation.
+		// A late reply must not overwrite a newer service with the same name.
+		if !controlled {
+			_ = markStoppedNodes(s.worktree, s.instanceID, lifecycle.Stopped)
+		}
 		return &StopResult{InstanceID: s.instanceID, Stopped: lifecycle.Stopped, Lifecycle: lifecycle}, nil
 	}
 	if err != nil {

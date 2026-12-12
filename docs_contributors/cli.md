@@ -599,6 +599,11 @@ Bare `docs` is intentionally a usage error so agents and users do not accidental
 
 `stop` is daemon-backed; if no daemon is running, it may start a short-lived daemon to reconcile persisted runtime state. `stop --task` is task-scoped: the active engine stops the named service and any planned active service dependents without canceling the active run or unrelated services. An already-stopped known task succeeds idempotently with an empty stopped set; an unknown task fails before changing processes. `stop --preview` returns the plan without mutation and never shuts down the daemon. With `--all`, DevFlow snapshots the live stop scope before cancellation, then reports confirmed stops of engine-owned services, explicitly recorded process/status refs, a running managed database, and the daemon. A partial failure retains confirmed `stopped` entries and adds per-resource `issues`; repeated cleanup does not claim absent resources. Recovery never discovers processes by scanning old launcher commands or parsing logs.
 
+A task stop can wait for the engine to finish startup. A concurrent
+`stop --all` can still cancel the watch while it waits for readiness or an
+operator answer. The interrupted task stop reports failure. A delayed reply
+cannot change the status of a replacement service.
+
 Stop and restart previews query the running daemon even after an adapter rebuild. An absent listener allows offline planning from the saved instance. Transport and planning errors are returned to the caller. Stop accepts exactly one scope, `--all` or `--task <name>`. Once a full stop succeeds, the daemon finishes shutting down even if its caller disconnects during the reply.
 
 Lifecycle JSON is additive and shared across CLI/TUI daemon actions. `LifecyclePlan` contains `requestedAction`, selected task/target, `tasksToInvalidate`, `processesToStop`, `tasksToExecute`, `servicesToPreserve`, `servicesToRestart`, and `confirmationRecommended`. `LifecycleResult` adds exact `affected`, confirmed `stopped`, and `restarted` sets plus old/new PID and generation identities, readiness, and optional `{resource,reason}` `issues`. A restart from an already-stopped service has no previous identity and an empty `stopped` set. Existing top-level stop/run fields remain present. Use:
