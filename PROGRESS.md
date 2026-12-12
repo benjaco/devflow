@@ -4,14 +4,20 @@ Last updated: 2026-12-12
 
 ## Current Status
 
-- Phase: worktree and daemon lifecycle stability review
-- State: [PR #41](https://github.com/benjaco/devflow/pull/41) covers Windows dashboard ownership and input, cancellation, service readiness and shutdown, attempt logs and adapter publication.
+- Phase: dependency refresh after the lifecycle stability review
+- State: [PR #41](https://github.com/benjaco/devflow/pull/41) merged with fixes for Windows dashboard ownership and input, cancellation, service readiness and shutdown, attempt logs and adapter publication.
 
 ## In Progress
 
 - Capture input on the affected Windows IDE host if the idle Escape recurs. For the intermittent startup, stop and inspection timeouts, collect the traces described in the [Ultra handoffs](docs_contributors/stability-handoffs.md).
 
 ## Completed
+
+- Dependency refresh
+  - Updated 14 Go module requirements, Delve to 1.27.2 and govulncheck to 1.11.0. Go 1.27.5 and Staticcheck 0.8.2 were current. The Payload jobs use setup-node v7 and Node 26.
+  - Updated the workflow fixture to Payload and db-postgres 3.96.0, Next 16.5.1 and React 19.3.1. The first npm audit reported five moderate findings from one old esbuild dependency. A scoped override for `@esbuild-kit/core-utils` cleared them. Clean installs and audits passed on npm 11 and 12.
+  - On macOS arm64, Next returned HTTP 200 after schema push against disposable PostgreSQL 16.16. Seeding, migration creation and replay into a second database passed. Docker Desktop had no socket for this account, so the complete Docker and terminal workflows remain native Linux CI checks.
+  - Both uncached Go suites passed on the first run. Vet, Staticcheck, govulncheck, formatting, tidy and module verification, CLI and example builds, Windows cross-compilation and disposable doctor/run/status/stop JSON passed. Delve 1.27.2 built locally. Real debugger tests run in CI because macOS Developer Tools security is disabled here.
 
 - Service readiness and dashboard shutdown
   - After full stop, `restart` read the previous run's status. It rejected a healthy replacement or reported success with an old PID when the new probe failed. It now waits for the admitted run and checks that the run is still active.
@@ -1337,7 +1343,6 @@ Last updated: 2026-12-12
 - Review automatic project-version selection and the upgrade project choice, confirm them on the native CI matrix, and release a launcher containing the capability before colleagues rely on pull-and-run updates.
 - Review the automatic GitHub presentation and step-debug diagnostics with the prepared ordinary-command smoke workflow; validate hosted rendering when a remote run is wanted.
 - Confirm the reliability changes on the native Linux/macOS/Windows CI matrix; retest the historical readiness symptom through the real daemon/TUI only if it recurs (the engine early-exit restart regression passes).
-- Confirm the Delve v1.27.1 pin on the next native Linux/macOS/Windows GitHub Actions run
 - Convert bundled example adapters to the builder/component API so source examples match the new user-facing shape
 - Expand user docs/examples for script-to-Devflow convergence and fixed-port service guidance
 - Revisit the pinned Go patch as Go 1.27 security releases ship; keep the pinned Delve line compatible with both minimum and rolling stable CI lanes

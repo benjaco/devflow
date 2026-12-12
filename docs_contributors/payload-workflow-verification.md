@@ -6,12 +6,19 @@ compiled-CLI TUI workflow with migration authoring. See the
 platform limits. Earlier macOS/CI-only statements below describe their original
 verification runs.
 
-The reported version is Payload 3.88.0. The reproduction installs unmodified
-`payload` and `@payloadcms/db-postgres` 3.88.0 with Next 15.4.11 and React 19.1.2
-from a committed npm lockfile. It runs against disposable Postgres databases
-through Devflow's real engine, watch loop, process terminal and persisted prompt
-store. The local run used macOS arm64, Node 26.7.0 and Docker Desktop. The native
-Linux amd64/arm64 Docker CI job runs the same test with Node 24.
+The original report used Payload 3.88.0. The current lockfile pairs
+`payload` and `@payloadcms/db-postgres` 3.96.0 with Next 16.5.1 and React
+19.3.1. Use Node 26.13.1 or later in the Node 26 line to match the native
+Linux amd64 and arm64 Docker jobs. The earlier macOS run used Node 26.7.0
+and Docker Desktop with the old lockfile.
+
+Drizzle Kit pulls in `@esbuild-kit/core-utils`, which pins an outdated
+esbuild release. The fixture overrides only that package's esbuild dependency.
+Recheck `npm ls esbuild` and `npm audit` when upgrading Payload and remove
+the override when the upstream dependency is fixed.
+
+The tests use disposable Postgres databases through Devflow's real engine,
+watch loop, process terminal and persisted prompt store.
 
 ## Failure and correction
 

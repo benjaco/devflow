@@ -291,7 +291,7 @@ Debug services are long-running service tasks, not cacheable tasks. On watch cha
 For Go 1.27, install a compatible Delve release:
 
 ```bash
-go install github.com/go-delve/delve/cmd/dlv@v1.27.1
+go install github.com/go-delve/delve/cmd/dlv@v1.27.2
 ```
 
 The installed binary must be visible to the process that starts Devflow. Check `command -v dlv` and `dlv version`; if it is missing, add `go env GOBIN` (or `$(go env GOPATH)/bin` when `GOBIN` is empty) to `PATH`. Restart an existing Devflow daemon or editor after changing `PATH`, because long-running processes retain their original environment.
