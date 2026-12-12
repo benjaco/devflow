@@ -245,7 +245,10 @@ stamp tasks also have both.
 `task_attempt_finished` carries a copied `TaskAttempt` with `logsComplete=true`.
 Terminal-looking node state alone cannot establish this boundary. The engine
 tracks callback return, asynchronous readiness callback return, resource exit and
-registered `ServiceHandle.Wait` completion. Events publish outside engine locks.
+registered `ServiceHandle.Wait` completion. The attempt counts both startup
+and flush readiness probes before launching their goroutines. A canceled probe
+can still write diagnostics. Returning late cannot rewrite the terminal run.
+Events publish outside engine locks.
 Completed attempt records stop following subsequent node mutations. Existing
 StartedAt/FinishedAt remain execution timing; output draining/replay does not
 redefine them. Service cleanup stops the batch before starting one shared

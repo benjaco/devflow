@@ -465,3 +465,85 @@ func TestAttemptCompletionDoesNotCloseLogBeforeTimedOutReadinessReturns(t *testi
 		t.Fatalf("late callback changed final evidence: retained=%+v err=%v", retained, err)
 	}
 }
+
+func TestWatchStopDoesNotSealAttemptWhileFlushReadinessCanStillWrite(t *testing.T) {
+	isolateEngineUserCache(t)
+	root := t.TempDir()
+	probing := make(chan string, 1)
+	release := make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	returned := make(chan struct{})
+	var calls atomic.Int32
+	handle := newGenericServiceHandle()
+	p := project.Define(func(_ context.Context, b *project.Builder) error {
+		b.Name("late-flush-output")
+		svc := b.Service("service").Run(func(_ context.Context, rt *project.Runtime) error {
+			rt.RegisterServiceHandle(handle)
+			return nil
+		}).Ready(func(ctx context.Context, rt *project.Runtime) error {
+			if calls.Add(1) == 1 {
+				return nil // Startup succeeds. Only the subsequent flush blocks.
+			}
+			defer close(returned)
+			probing <- rt.RunID
+			<-ctx.Done()
+			<-release
+			rt.EmitLogLine("stdout", "late flush output")
+			return ctx.Err()
+		})
+		b.Target("up", svc)
+		return nil
+	})
+	eng, err := New(p, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := eng.SubscribeEvents()
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	var runErr error
+	go func() {
+		defer close(done)
+		runErr = eng.Watch(ctx, Request{Target: "up", Worktree: root, Mode: api.ModeWatch})
+	}()
+	t.Cleanup(func() {
+		cancel()
+		unblock()
+		<-done
+		if calls.Load() > 1 {
+			<-returned
+		}
+	})
+	id := waitForEngineWatchReady(t, root)
+	writeEngineFlushRequest(t, root, id)
+	var runID string
+	select {
+	case runID = <-probing:
+	case <-time.After(5 * time.Second):
+		t.Fatal("flush did not invoke service readiness")
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("shutdown blocked on flush callback")
+	}
+	if runErr != nil || handle.Alive() {
+		t.Fatalf("watch cleanup failed: %v, alive=%v", runErr, handle.Alive())
+	}
+	record, err := instance.LoadRun(root, id, runID)
+	if err != nil || !record.State.Terminal() || len(record.Attempts) != 1 || record.Attempts[0].State != api.StateStopped {
+		t.Fatalf("missing stopped attempt: run=%+v err=%v", record, err)
+	}
+	unblock()
+	<-returned
+	data, err := os.ReadFile(record.Attempts[0].LogPath)
+	if err != nil || !strings.Contains(string(data), "late flush output") {
+		t.Fatalf("missing late callback output: log=%q err=%v", data, err)
+	}
+	retained, err := instance.LoadRun(root, id, runID)
+	completed := attemptCompletions(drainEvents(events))
+	if err != nil || !retained.UpdatedAt.Equal(record.UpdatedAt) || record.Attempts[0].LogsComplete || retained.Attempts[0].LogsComplete || len(completed) != 0 {
+		t.Fatalf("late flush writer outlived completion: before=%+v after=%+v events=%+v err=%v", record, retained, completed, err)
+	}
+}

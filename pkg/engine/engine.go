@@ -2060,6 +2060,7 @@ func (e *Engine) evaluateFlushService(ctx context.Context, req Request, baseRT *
 	rt := baseRT.WithTask(task.Name, node.LogPath)
 	rt.RunID = req.RunID
 	rt.AttemptID = node.AttemptID
+	task.Ready = state.trackAttemptReadiness(node.AttemptID, task.Ready)
 	ready := make(chan error, 1)
 	go func() { ready <- task.Ready(readyCtx, rt) }()
 	// Flush can probe the same generation repeatedly. Poll Alive rather than
