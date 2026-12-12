@@ -411,7 +411,7 @@ func acquireExecution(ctx context.Context, req Request) (*execution.Lease, func(
 }
 
 func (e *Engine) prepareExecution(ctx context.Context, req Request) (*api.Instance, *runState, *project.Runtime, error) {
-	inst, err := instance.Resolve(req.Worktree, filepath.Base(req.Worktree))
+	inst, err := instance.ResolveContext(ctx, req.Worktree, filepath.Base(req.Worktree))
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -897,7 +897,7 @@ func (e *Engine) executeTask(ctx context.Context, state *runState, rt *project.R
 			state.setErrorState(task.Name, ctx, "", err, 0)
 			return taskResult{name: task.Name, err: err}
 		}
-		task.Ready = state.trackAttemptReadiness(rt.AttemptID, task.Ready)
+		task.Ready = state.trackAttemptReadiness(taskRuntime, task)
 		if err := e.awaitServiceReady(ctx, taskRuntime, task, handle, state.req.session); err != nil {
 			err = errors.Join(err, state.stopServices(state.req, []string{task.Name}))
 			state.setErrorState(task.Name, ctx, "", err, 0)
@@ -1505,6 +1505,10 @@ func (s *runState) removeServiceGeneration(task string, generation uint64) bool 
 	delete(s.services, task)
 	delete(s.inst.Processes, task)
 	node := s.status[task]
+	if output := s.attemptOutputs[node.AttemptID]; output != nil {
+		// A stalled log writer can outlive the service.
+		output.readinessEnv = nil
+	}
 	node.PID = 0
 	node.Ready = false
 	s.status[task] = node
@@ -1565,8 +1569,7 @@ func (s *runState) serviceSnapshot(task string) (serviceSnapshot, bool) {
 
 func (s *runState) stopServices(req Request, tasks []string) error {
 	var stopErrors []error
-	drainCtx, cancelDrain := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancelDrain()
+	var stoppedAttempts []string
 	for _, task := range tasks {
 		current, ok := s.serviceSnapshot(task)
 		if !ok {
@@ -1589,8 +1592,15 @@ func (s *runState) stopServices(req Request, tasks []string) error {
 		}
 		s.setNodeState(task, api.StateStopped, node.LastRunKey, "", 0)
 		s.publishEvent(api.Event{TS: process.NowRFC3339Nano(), Type: api.EventProcessExited, InstanceID: s.inst.ID, Worktree: req.Worktree, Target: req.Target, Task: task, Mode: req.Mode, PID: node.PID, State: api.StateStopped, PreviousState: node.State})
-		s.drainAttemptOutputContext(drainCtx, node.AttemptID)
-		s.completeAttempt(node.AttemptID)
+		stoppedAttempts = append(stoppedAttempts, node.AttemptID)
+	}
+	// Stop can spend the entire process grace period before Wait returns.
+	// Share one drain budget across the batch only after stopping its services.
+	drainCtx, cancelDrain := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancelDrain()
+	for _, id := range stoppedAttempts {
+		s.drainAttemptOutputContext(drainCtx, id)
+		s.completeAttempt(id)
 	}
 	return errors.Join(stopErrors...)
 }
@@ -2054,6 +2064,7 @@ func (e *Engine) evaluateFlushService(ctx context.Context, req Request, baseRT *
 	rt := baseRT.WithTask(task.Name, node.LogPath)
 	rt.RunID = req.RunID
 	rt.AttemptID = node.AttemptID
+	task.Ready = state.trackAttemptReadiness(rt, task)
 	ready := make(chan error, 1)
 	go func() { ready <- task.Ready(readyCtx, rt) }()
 	// Flush can probe the same generation repeatedly. Poll Alive rather than

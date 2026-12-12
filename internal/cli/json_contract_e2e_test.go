@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/benjaco/devflow/internal/shutdown"
 	"github.com/benjaco/devflow/pkg/api"
 	"github.com/benjaco/devflow/pkg/daemon"
 )
@@ -186,6 +187,18 @@ func runJSONContractCommand(t *testing.T, worktree string, args ...string) (stri
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
+	cmd := jsonContractCommand(t, ctx, worktree, args...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
+	if ctx.Err() != nil {
+		t.Fatalf("command %q exceeded deadline: stdout=%q stderr=%q", args, stdout.String(), stderr.String())
+	}
+	return stdout.String(), stderr.String(), err
+}
+
+func jsonContractCommand(t *testing.T, ctx context.Context, worktree string, args ...string) *exec.Cmd {
+	t.Helper()
 	root, err := repoRoot()
 	if err != nil {
 		t.Fatal(err)
@@ -194,13 +207,7 @@ func runJSONContractCommand(t *testing.T, worktree string, args ...string) (stri
 	cmd.Dir = worktree
 	cmd.Env = withEnv(os.Environ(), envBootstrapEntry, "1")
 	cmd.Env = withEnv(cmd.Env, envBootstrapRoot, root)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err = cmd.Run()
-	if ctx.Err() != nil {
-		t.Fatalf("command %q exceeded deadline: stdout=%q stderr=%q", args, stdout.String(), stderr.String())
-	}
-	return stdout.String(), stderr.String(), err
+	return cmd
 }
 
 func isolateJSONContractState(t *testing.T) {
@@ -230,7 +237,7 @@ func stopJSONContractDaemon(t *testing.T, worktree string) {
 	if err != nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), shutdown.RequestTimeout)
 	defer cancel()
 	if err := client.Ping(ctx); err != nil {
 		return

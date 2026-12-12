@@ -8,9 +8,9 @@ Both E2E opt-ins must be explicit: `DEVFLOW_E2E_PAYLOAD=1` and
 `DEVFLOW_E2E_DOCKER=1`. An explicitly requested Docker run fails on unavailable
 Engine/client prerequisites; `-short` still excludes the Docker integration layer.
 
-GitHub Actions treats Go 1.27.4 as the supported minimum. Push and pull-request validation runs `go test ./...` plus `go build ./cmd/devflow` on exactly Go 1.27.4 across Linux amd64, macOS 15 arm64, and Windows amd64, and also retains a rolling current-stable compatibility lane on Linux. Each matrix entry asserts its native Go host architecture so the macOS job remains a real Apple Silicon gate rather than silently becoming an Intel/emulated check. The matrix installs Delve with `go install github.com/go-delve/delve/cmd/dlv@v1.27.1`; this release supports Go 1.27, includes additional Go 1.27 and Windows fixes, and retains the earlier macOS DWARFv5 fix. Real Go debug-service smoke coverage runs on each OS. A separate Linux job runs `go test -race ./...`. A Docker database job installs PostgreSQL 16 clients to match the clone fixture, asserts the Docker engine architecture, verifies PID-less managed-container log/watch/stop supervision plus Engine-API SQL execution, runs the real remote schema/data clone across distinct non-default ports, and exercises PostGIS spatial queries plus persistence for PostgreSQL 16, 17, and 18 on native Ubuntu amd64 and Ubuntu arm64 runners. GitHub-hosted macOS arm64 runners do not support the nested virtualization needed for Docker Desktop, so the macOS matrix runs all deterministic PostGIS selection/build-planning tests while real Docker-on-Mac coverage remains a local/self-hosted check.
+GitHub Actions treats Go 1.27.5 as the supported minimum. Push and pull-request validation runs `go test ./...` plus `go build ./cmd/devflow` on exactly Go 1.27.5 across Linux amd64, macOS 15 arm64, and Windows amd64, and also retains a rolling current-stable compatibility lane on Linux. Each matrix entry asserts its native Go host architecture so the macOS job remains a real Apple Silicon gate rather than silently becoming an Intel/emulated check. The matrix installs Delve with `go install github.com/go-delve/delve/cmd/dlv@v1.27.1`; this release supports Go 1.27, includes additional Go 1.27 and Windows fixes, and retains the earlier macOS DWARFv5 fix. Real Go debug-service smoke coverage runs on each OS. A separate Linux job runs `go test -race ./...`. A Docker database job installs PostgreSQL 16 clients to match the clone fixture, asserts the Docker engine architecture, verifies PID-less managed-container log/watch/stop supervision plus Engine-API SQL execution, runs the real remote schema/data clone across distinct non-default ports, and exercises PostGIS spatial queries plus persistence for PostgreSQL 16, 17, and 18 on native Ubuntu amd64 and Ubuntu arm64 runners. GitHub-hosted macOS arm64 runners do not support the nested virtualization needed for Docker Desktop, so the macOS matrix runs all deterministic PostGIS selection/build-planning tests while real Docker-on-Mac coverage remains a local/self-hosted check.
 
-The Linux quality job enforces `gofmt`, clean `go mod tidy -diff` output, `go vet`, Staticcheck `v0.8.2`, and govulncheck `v1.10.0`. Staticcheck v0.8.2 is the pinned line that understands Go 1.27 export data and language features. Dependency and GitHub Actions update checks are scheduled monthly through Dependabot. Tag verification repeats the Go 1.27.4 test/build matrix on Linux, macOS, and Windows.
+The Linux quality job enforces `gofmt`, clean `go mod tidy -diff` output, `go vet`, Staticcheck `v0.8.2`, and govulncheck `v1.10.0`. Staticcheck v0.8.2 is the pinned line that understands Go 1.27 export data and language features. Dependency and GitHub Actions update checks are scheduled monthly through Dependabot. Tag verification repeats the Go 1.27.5 test/build matrix on Linux, macOS, and Windows.
 
 Cross-platform tests should avoid Unix-only assumptions unless the test is guarded by build tags or an explicit platform skip. Prefer generated Go helper binaries over shell-script fake tools, add `.exe` to built helper paths on Windows, and use Go encoders for JSON fixtures so Windows paths are escaped correctly. Long-running process tests should verify process-tree cleanup on Windows because orphaned children can keep task log files locked after the parent exits. Daemon protocol tests must cover immediate structured error responses and the terminal response acknowledgment; without the bounded delivery handshake, Windows Unix-domain sockets can close before the client retains the response body.
 
@@ -257,7 +257,7 @@ reader's content and shared cache unchanged. Closing the reader must allow the
 same cache to restore, without rerunning the generator. Fixtures use isolated
 temporary paths containing spaces and do not start services.
 
-In Go 1.27.4, Windows `os.Open` omits delete sharing, so this ordinary
+In Go 1.27.5, Windows `os.Open` omits delete sharing, so this ordinary
 reader can prevent renaming the file or its containing directory. Unix normally
 allows replacement while the reader retains the old file. These are real
 filesystem outcomes under one data-preservation/evidence contract, not reasons
@@ -327,7 +327,12 @@ The bundled example adapters are now deterministic smoke targets. Current smoke 
 - multi-worktree DB and port isolation
 - a second multi-service workflow shape with API, worker, and frontend services that exercises broader downstream restart behavior
 
-The deterministic examples remain synthetic and local-only on purpose so tests stay deterministic and non-flaky.
+In the two `go-next-monorepo` watch tests, distinguish slow initial setup
+from a missed edit. Require the watch marker and all three ready services
+before editing a file. Only a task's first completion, cache hit or readiness
+can restart the eight-second startup stall timer. Keep the edit checks on
+their own deadlines. Join the direct watch even after an assertion fails so
+it cannot race worktree removal.
 
 Most Docker-backed integration coverage is intentionally opt-in locally. Enable the full suite with:
 
@@ -385,20 +390,111 @@ Prompt tests must exercise simultaneous tasks, strict typed answers, reconnect, 
 
 Use file/channel handshakes for queued cancellation and child-process pauses, portable Go helpers and explicit executable suffixes. Poll historical state through public commands without loading the adapter. Verify the final event/result against retained evidence after cleanup, and distinguish accepted cancellation from confirmed completion. Existing live services and external projects are outside the test fixtures.
 
+In `TestBinaryToolBuildRunAndStart`, wait for the service's complete output
+line before calling `Stop`. The process can be descheduled between creating
+the file and writing the message. Check the exact saved message after
+`Wait` returns.
+
 
 ## Dashboard and lifecycle stability
 
-`TestBareDashboardEscapePreservesOwnedService` runs in the default suite. It
-launches the compiled bare CLI with a Go fixture in a controlling PTY or Windows
-ConPTY, waits for decoded input, checks the original daemon and service PIDs
-across dashboard and help Escape, then requires explicit quit to release both.
-The simulation tests separately control the decoder timer and fragment boundaries.
+The default Windows job runs the full suite first. After it passes, a verbose
+second pass names the dashboard, ownership, teardown and readiness cases
+individually. A failure on either pass fails the job.
+
+`TestBareDashboardEscapePreservesOwnedService` launches the compiled bare CLI
+under a controlling PTY or Windows ConPTY, waits for decoded dashboard and help
+Escape, and compares a successful flush and live lease before and after the
+keys. Explicit quit must release the daemon, service and lease. The simulation
+test idles the application and decoder for five virtual minutes before injecting
+fragmented input. The default Windows job also sets
+`DEVFLOW_TEST_DASHBOARD_IDLE=1` on its focused repeat. This leaves the actual
+ConPTY idle for five minutes and checks the same watch before sending any
+keys. Physical input provenance still needs the affected host.
+
+`TestDashboardIgnoresModifiedAndPastedQuit` sends Alt+Q, a Win32 Alt+Q report
+and bracketed paste through the compiled launcher. Require a working help
+dialog, the original live watch and one explicit quit. Decoder tests also
+exercise fragmented and nested reports and pasted Ctrl+C in a masked prompt.
+Keep the Win32 case in one input mode, including Escape, help and plain
+`q`. After the first Win32 report, [ConPTY buffers a lone Escape](https://github.com/microsoft/terminal/blob/main/src/terminal/parser/stateMachine.cpp#L2045-L2089)
+as a partial sequence. The other cases still exercise raw Escape.
 
 `TestBootstrapInspectionPreservesWatcherAfterAdapterRebuild` compares the live
 daemon, service, attempt and lease across previews after an adapter edit.
+Force a failed build-key write, undo the edit and require the original action
+label. `TestLocalAdapterPublicationFailure` also forces each rename to fail
+and checks that an old key cannot authorize new code.
 Offline preview tests use retained state and check the daemon record.
 A disconnected-client test closes the socket before a full stop can reply.
 
-`TestDashboardQuitPreservesAnotherClientsWatch` quits a real dashboard after a second client replaces its daemon, both after an adapter rebuild and after an explicit stop and restart of the same binary. A third case attaches to an existing detached watch. Each case checks that the original watch lease, daemon PID, ready service PID and attempt survive quit and a subsequent flush. The Windows adapter-rebuild case runs the first client from its own executable copy so the test can replace the worktree adapter while the dashboard is open.
+`TestDashboardQuitPreservesAnotherClientsWatch` uses normal bootstrap for both
+clients, including on Windows. Cover an adapter rebuild, a same-binary stop
+and restart, and attachment to an existing detached watch. Require a synced
+flush that started no watch, the same daemon and ready service PIDs, run and
+attempt IDs, and a conflicting lease acquisition with the original token.
+Check that the parent removed its dashboard image. A failed rebuild or
+preparatory explicit stop occurs before the quit assertion.
+
+`TestDashboardQuitAfterExternalStop` completes a second client's full stop
+before quitting either an owned or attached terminal. Check for exit zero,
+no stale detached reminder, no recreated daemon and no execution owner.
+The live attached case must still print the reminder. Missing listeners
+with retained control, process or recovery state must still fail cleanup.
+
+`TestRestartAfterFullStopWaitsForRelaunchedWatch` first restarts from a
+stopped snapshot. Compare the reported generation and PID to the new ready
+watch. Then retain a prior ready snapshot, fail the new probe and require
+failure with no restarted processes.
+
+`TestFlushUsesRunningServiceEnvironment` checks both directions. A healthy
+service has an attempt-specific readiness path and no default path. Then
+only the default path exists. Flush must now report the original live PID
+as unhealthy. Restart must use a fresh attempt in the same watch. All three
+CLI tests run again in the native Windows job.
+
+`TestStopWaitsForDefaultGraceEscalation` flushes a child that has signaled
+readiness, then exhausts the shutdown protocol's default grace. Both explicit
+stop and terminal quit must succeed, reap both processes, release ownership
+and leave the stopped attempt with complete logs. The
+[first macOS run after the stop fix](https://github.com/benjaco/devflow/actions/runs/48910616270/job/150424721394)
+reached that last assertion with `logsComplete=false` on dashboard quit.
+`TestAttemptCompletionDrainsAfterSlowStop` makes the ordering deterministic
+with virtual time. The service spends its full grace in `Stop`, then `Wait`
+writes a final line. Require the retained line, complete stopped attempt and
+exactly one completion event.
+
+`TestStopAllInterruptsQueuedTaskStop` holds a real service in startup,
+waits for the daemon to receive a task stop, then issues a full stop from
+another CLI. Require both clients to finish, both PIDs to exit and the
+lease to be free. The controller tests pause dispatch and late replies to
+verify that shutdown can proceed and a ready replacement stays ready.
+
+`TestStopAfterServiceClosedOutput` closes both child streams before shutdown
+and requires a clean intentional stop. A real watch in
+`TestWatchStopDoesNotSealAttemptWhileFlushReadinessCanStillWrite` cancels a
+flush probe that writes after the stop. Require an incomplete log, no
+completion event and no later rewrite of the final record.
+
+`TestMigrationCreateRunsActionJSON` reacquires the listener lock after the
+fixture daemon joins and before the worktree is removed. This catches open
+locks even on systems that permit unlinking the locked path.
+
+`TestConfirmedServiceExitAllowsLaterDaemonExecution` isolates the user cache
+and shared instance index. Flush the exact original watch before simulating
+service failure, then require a fresh, ready watch after confirmed cleanup.
+Setup failures report the flush, status and registration count. Failed joins
+also report the blocked goroutines.
+
+`TestInstanceIndexContention` holds a private index lock across compiled CLI
+requests. An existing watch registration must reach a successful flush.
+Canceling a first registration via `runs cancel` must finish both daemon and
+direct CI runs before releasing the index lock, leave no attempts and free
+execution ownership.
+
+`TestLifecycleReplacementPreservesExplicitPromptPolicy` also isolates the
+instance index. A timeout with only the initial task call means replacement
+has yet to reach the prompt callback. Require both the confirmation and the
+selection with their original answer checks.
 
 The daemon wire tests cover matching and stale launch IDs, response loss, and unscoped full-stop requests. The [Windows idle-console investigation](stability-handoffs.md#windows-idle-dashboard-exit) tracks the separate terminal input symptom.

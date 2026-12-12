@@ -122,7 +122,7 @@ Run `devflow` or `devflow tui` with no args in a project worktree to start or re
 
 Use `devflow tui --instance <id>` only when you intentionally want to attach to a specific existing instance. In that attach-only mode, Devflow does not start or retarget background work for you.
 
-Quitting the dashboard shuts down the daemon it started, along with its services and managed databases. If another client has since replaced that daemon, the replacement and its work keep running. When you attach to an existing detached watch, quitting closes the dashboard and prints the commands to inspect or stop the watch.
+Quitting the dashboard shuts down the daemon it started, along with its services and managed databases. If another client has since replaced that daemon, the replacement and its work keep running. When you attach to an existing detached watch, quitting prints commands to inspect or stop it while it is still active. If someone already completed `devflow stop --all`, you can quit the open dashboard without starting another daemon or repeating cleanup.
 
 Each TUI session appends start/stop diagnostics to the owner-only per-instance `tui.log`. If the UI panics, Devflow restores the terminal when recovery is possible, returns an error containing the exact log path, and writes the panic plus stack there. Fatal Go runtime failures and panics in dependency-owned goroutines are also duplicated to that file. Inspect the latest lines with:
 
@@ -137,6 +137,11 @@ keypress or user intent. On Windows, the bootstrap parent records the child's
 actual native exit status in `tui.log`. A stop request ID connects TUI cleanup to
 the daemon's caller/outcome records. These diagnostics use the existing terminal
 libraries; raw console input and parser internals may remain unavailable.
+
+Use plain `q` or `Ctrl+C` to quit the dashboard. A decoded Alt+Q leaves it
+running. Devflow also requests bracketed paste so pasted text can reach a
+focused input field without triggering shortcuts. Terminals that omit paste
+markers can deliver pasted characters as ordinary keystrokes.
 
 Useful TUI keys:
 - `?`: contextual help for the current view

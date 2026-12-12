@@ -106,7 +106,8 @@ func main() {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitForFile(t, serviceOut)
+	defer handle.Stop()
+	waitForServiceLine(t, serviceOut)
 	if err := handle.Stop(); err != nil {
 		t.Fatal(err)
 	}
@@ -139,14 +140,17 @@ func mustWriteProjectTestFile(t *testing.T, path, contents string) {
 	}
 }
 
-func waitForFile(t *testing.T, path string) {
+func waitForServiceLine(t *testing.T, path string) {
 	t.Helper()
+	// OpenFile creates the path before Fprintln writes the service line.
+	// Stopping at creation can kill the child between those two calls.
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		if _, err := os.Stat(path); err == nil {
+		data, err := os.ReadFile(path)
+		if err == nil && len(data) > 0 && data[len(data)-1] == '\n' {
 			return
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
-	t.Fatalf("timed out waiting for file %s", path)
+	t.Fatalf("timed out waiting for a complete service line in %s", path)
 }

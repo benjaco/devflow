@@ -1,17 +1,44 @@
 # Progress
 
-Last updated: 2026-12-06
+Last updated: 2026-12-12
 
 ## Current Status
 
 - Phase: worktree and daemon lifecycle stability review
-- State: lifecycle preview, stop, TUI event reading and worktree identity corrections verified on macOS. Windows tests cross-compile. The dashboard ownership regression is fixed. The [idle-console investigation](docs_contributors/stability-handoffs.md#windows-idle-dashboard-exit) still needs a native Windows terminal.
+- State: [PR #41](https://github.com/benjaco/devflow/pull/41) covers Windows dashboard ownership and input, cancellation, service readiness and shutdown, attempt logs and adapter publication.
 
 ## In Progress
 
-- Verify watch recovery and lifecycle/prompt integration after the rebase; retain upstream native Windows audit and CI-fixture corrections.
+- Capture input on the affected Windows IDE host if the idle Escape recurs. For the intermittent startup, stop and inspection timeouts, collect the traces described in the [Ultra handoffs](docs_contributors/stability-handoffs.md).
 
 ## Completed
+
+- Service readiness and dashboard shutdown
+  - After full stop, `restart` read the previous run's status. It rejected a healthy replacement or reported success with an old PID when the new probe failed. It now waits for the admitted run and checks that the run is still active.
+  - `flush` probed the default endpoint when `BeforeRun` had selected a different one. Both false success and false failure reproduced. Each probe now gets its own copy of the running attempt's environment without rerunning the hook or persisting private values.
+  - After a second client finished `stop --all`, owned dashboard quit exited 1 and attached quit advertised a stopped watch. Quit now checks the remaining control, process and ownership records. A missing listener with retained state still fails cleanup.
+  - All three compiled CLI regressions failed on 73f2ce4 and passed three normal and three race repetitions after the fixes. The default Windows job repeats these cases alongside replacement, detached attachment and owned shutdown.
+  - Both uncached Go suites passed on the first run together on macOS arm64. Vet, Staticcheck, vulnerability and module checks, formatting, CLI and example builds, version and disposable doctor/run/status/stop JSON passed. Windows test binaries compiled. Real Delve and opt-in Docker/Payload runs remain CI checks.
+
+- Ultra stability follow-up
+  - All eight checks passed on 1e066aa. [Native Windows](https://github.com/benjaco/devflow/actions/runs/49016845482/job/150768877402) passed the full suite and the focused repeat. Five idle minutes in ConPTY, Alt+Q, Win32 Alt+Q and bracketed paste preserved the ready watch. Both replacements and detached attachment retained the service PID, attempt and lease after dashboard quit. Owned quit and listener lock reacquisition passed.
+  - [Windows on 4486f1e](https://github.com/benjaco/devflow/actions/runs/49014677904/job/150761868583) timed out in help after Win32 Alt+Q. ConPTY buffered the fixture's bare Escape. Cleanup EOF followed. The new Win32 case uses complete reports for every key. Three macOS terminal repetitions passed. With the old handler restored in a disposable copy, the same test triggered owned shutdown.
+  - The next local race suite saw empty service output in `TestBinaryToolBuildRunAndStart`. Delaying the child's write after file creation reproduced the failure three times. Waiting for the complete line before stop passed the same probe and 20 race repetitions with the original two-second limit. Both uncached full suites, vet and Staticcheck passed with both fixture fixes.
+  - All eight checks passed on 205137d. The next review reproduced accidental owned shutdown on Alt+Q, Win32 Alt+Q and pasted `q`. Plain quit still works. A real macOS terminal retained the same ready service, watch and lease across five idle minutes. The original source of Escape remains unknown.
+  - Reproduced two blocked CLI clients during service startup and a delayed task stop overwriting a newer generation. Full stop can now cancel the watch. Intentional stops after pipe EOF report correctly. A canceled flush probe can no longer publish complete logs while its callback can still write.
+  - A held instance-index lock blocked an existing watch and two accepted run cancellations. Existing registrations skip the writer lock. First registration honors cancellation in daemon and direct CI runs.
+  - Fixed stale adapter reuse after a failed key write and source rollback. Ten same-binary replacements, 20 readiness cases, 20 race restart cases and eight concurrent normal and race inspection runs per suite passed. The original intermittent timeouts remain unclassified.
+  - The first concurrent race suite failed two Go/Next watch setups before any edit. Two 4.2-second startup delays reproduced both, plus a cleanup race. The fixtures now join on failure and bound inactivity by first task completions. Five race repetitions and the same delays passed. A single stalled service still failed at eight seconds.
+  - Fresh concurrent normal and race suites passed on macOS arm64 with Go 1.27.5. Vet, Staticcheck, vulnerability and module checks, formatting, CLI and example builds, version and disposable doctor/run/status/stop JSON passed. Windows test binaries compiled. Native execution, real Delve and opt-in Docker/Payload coverage run in Actions.
+
+- December stability follow-up
+  - Removed the test-only Windows adapter copy. The first native run failed on access denied before replacement, then reported EOF in fixture cleanup. Windows bootstrap now gives each dashboard a temporary image. Terminal regressions verify successful flush, unchanged execution lease, run, attempt and live PIDs, and owned quit. Migration teardown reacquires the listener lock.
+  - [Native Windows on 1d433fc](https://github.com/benjaco/devflow/actions/runs/48910616270/job/150424721488) passed the full suite and the verbose lifecycle cases. [macOS](https://github.com/benjaco/devflow/actions/runs/48910616270/job/150424721394) stopped the child and released ownership but retained incomplete logs. A virtual-time regression failed three times before moving the shared drain after service shutdown. It passed 20 race repetitions, and both real stop paths passed three repetitions.
+  - Reproduced an explicit stop conflict and failed dashboard quit with a child exhausting default process grace. Nested shutdown waits now allow escalation and finalization. The original intermittent stop remains unclassified.
+  - Reproduced the Linux setup symptom under shared registry contention on macOS. Isolated the fixture and verified both watch generations through flush. See [handoffs](docs_contributors/stability-handoffs.md) for limits and follow-up experiments.
+  - The first local normal suite after the drain change missed the restart confirmation while running alongside the race suite. A forced index lock reproduced the symptom before the task callback. The isolated prompt fixture passed the same contention probe and 20 race repetitions with the original deadlines.
+  - The next local race suite timed out in `action list --json` during adapter metadata inspection. Eight normal and eight race repetitions and a full race run with process timing passed without a deadline change. See the [inspection handoff](docs_contributors/stability-handoffs.md#adapter-inspection-timeout-on-macos).
+  - The baseline scan and first PR run flagged four Go standard library findings. Go 1.27.5 passed the scan. Normal and race suites, repeated terminal and daemon regressions, vet, Staticcheck, module and formatting checks, CLI/example builds, version and disposable doctor/run/status/stop JSON passed on macOS arm64. Local runs excluded real Delve (Developer Tools security disabled) and opt-in Docker/Payload E2Es.
 
 - Scoped in-process CLI and example fixture daemons to their owning tests and joined shutdown before temporary worktree removal. Updated the Go baseline and CI matrix to 1.27.4 and OpenTelemetry trace to 1.48.0 following the Windows listener lock and vulnerability scan failures.
 
@@ -1302,7 +1329,7 @@ Last updated: 2026-12-06
 
 ## Next Steps
 
-- Run the dashboard ownership regressions on native Windows and investigate the [idle-console report](docs_contributors/stability-handoffs.md#windows-idle-dashboard-exit).
+- Compare idle input in Windows Terminal and the affected IDE using the [idle-console handoff](docs_contributors/stability-handoffs.md#windows-idle-dashboard-exit).
 - Review the watch prerequisite recovery correction and confirm it on native Windows/Linux CI and the consuming application's rollback workflow.
 - Confirm the repository repair path diagnostics on the next native CI matrix run.
 - Confirm the PR #25 prompt teardown correction on the next native Windows CI run; the prior daemon fixture cleanup passes in that PR's initial Windows job.

@@ -23,6 +23,7 @@ import (
 	"github.com/benjaco/devflow/internal/executionstate"
 	"github.com/benjaco/devflow/internal/fsutil"
 	"github.com/benjaco/devflow/internal/lock"
+	"github.com/benjaco/devflow/internal/shutdown"
 	"github.com/benjaco/devflow/pkg/api"
 	"github.com/benjaco/devflow/pkg/cache"
 	"github.com/benjaco/devflow/pkg/database"
@@ -284,11 +285,11 @@ func Serve(ctx context.Context, opts Options) error {
 		conn, err := listener.Accept()
 		if err != nil {
 			if ctx.Err() != nil {
-				s.stopActive(5 * time.Second)
+				s.stopActive(shutdown.ActiveRunTimeout)
 				return nil
 			}
 			if errors.Is(err, net.ErrClosed) {
-				s.stopActive(5 * time.Second)
+				s.stopActive(shutdown.ActiveRunTimeout)
 				return nil
 			}
 			continue
@@ -354,7 +355,7 @@ func Ensure(ctx context.Context, worktree, projectName string) (outClient *Clien
 }
 
 func stopExistingDaemon(ctx context.Context, client *Client) error {
-	callCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	callCtx, cancel := context.WithTimeout(ctx, shutdown.RequestTimeout)
 	defer cancel()
 	if _, err := client.Call(callCtx, Request{Action: ActionStop, All: true}); err != nil {
 		return fmt.Errorf("cannot replace active daemon: %w", err)
@@ -444,6 +445,17 @@ func (c *Client) StopOwned(ctx context.Context, requestID string) (bool, error) 
 		return false, fmt.Errorf("client did not start a daemon")
 	}
 	resp, err := c.Call(ctx, Request{ID: requestID, Action: actionStopOwned, MatchDaemon: c.ownedLaunchID})
+	if daemonListenerAbsent(err) && ctx.Err() == nil {
+		// Another client may already have completed stop --all. A crashed
+		// daemon can also lose its listener, but leaves control or recovery
+		// records behind. Never start a daemon to reconcile an old dashboard.
+		inst, loadErr := instance.Load(c.worktree, c.instanceID)
+		if loadErr == nil && inst.Daemon == (api.DaemonRef{}) && len(inst.Processes) == 0 {
+			if owner, ownerErr := execution.ReadOwner(c.worktree); ownerErr == nil && owner == nil {
+				return false, nil
+			}
+		}
+	}
 	return resp.OK && resp.Stop != nil, err
 }
 
@@ -1147,7 +1159,7 @@ func (s *Server) beginRunLocked(ctx context.Context, projectName string, p proje
 	if err := s.checkRunAdmission(ctx); err != nil {
 		return nil, err
 	}
-	if !s.stopActiveLocked(5 * time.Second) {
+	if !s.stopActiveLocked(shutdown.ActiveRunTimeout) {
 		return nil, s.activeStopConflict()
 	}
 	if err := s.checkRunAdmission(ctx); err != nil {
@@ -1160,7 +1172,7 @@ func (s *Server) beginRunLocked(ctx context.Context, projectName string, p proje
 	if err != nil {
 		return nil, err
 	}
-	if err := s.recordRun(projectName, target, mode, maxParallel, detached); err != nil {
+	if err := s.recordRun(ctx, projectName, target, mode, maxParallel, detached); err != nil {
 		_ = lease.Release()
 		return nil, err
 	}
@@ -1479,8 +1491,8 @@ func (s *Server) validateStopInventory(required bool) error {
 	return nil
 }
 
-func (s *Server) recordRun(projectName, target string, mode api.RunMode, maxParallel int, detached bool) error {
-	inst, err := instance.Resolve(s.worktree, filepath.Base(s.worktree))
+func (s *Server) recordRun(ctx context.Context, projectName, target string, mode api.RunMode, maxParallel int, detached bool) error {
+	inst, err := instance.ResolveContext(ctx, s.worktree, filepath.Base(s.worktree))
 	if err != nil {
 		return err
 	}
@@ -1603,7 +1615,8 @@ func (s *Server) flush(ctx context.Context, projectName, target string, timeout 
 
 func (s *Server) stopWork(ctx context.Context, all bool, task string) (*StopResult, error) {
 	s.transitionMu.Lock()
-	defer s.transitionMu.Unlock()
+	unlock := sync.OnceFunc(s.transitionMu.Unlock)
+	defer unlock()
 	// A second request can already be queued on the old listener when the
 	// first stop commits. It must not read or clear the next daemon's state.
 	if s.closing {
@@ -1612,14 +1625,14 @@ func (s *Server) stopWork(ctx context.Context, all bool, task string) (*StopResu
 		}
 		return nil, errors.New("daemon is shutting down")
 	}
-	result, err := s.stopWorkLocked(ctx, all, task)
+	result, err := s.stopWorkLocked(ctx, all, task, unlock)
 	if all && err == nil {
 		s.closing = true
 	}
 	return result, err
 }
 
-func (s *Server) stopWorkLocked(ctx context.Context, all bool, task string) (_ *StopResult, resultErr error) {
+func (s *Server) stopWorkLocked(ctx context.Context, all bool, task string, unlock func()) (_ *StopResult, resultErr error) {
 	s.generation++
 	var mutationLease *execution.Lease
 	var stopped []string
@@ -1640,7 +1653,7 @@ func (s *Server) stopWorkLocked(ctx context.Context, all bool, task string) (_ *
 		if err != nil {
 			return nil, err
 		}
-		inst, err = instance.Resolve(s.worktree, filepath.Base(s.worktree))
+		inst, err = instance.ResolveContext(ctx, s.worktree, filepath.Base(s.worktree))
 	}
 	if err != nil {
 		return nil, err
@@ -1657,7 +1670,7 @@ func (s *Server) stopWorkLocked(ctx context.Context, all bool, task string) (_ *
 			Processes: []api.LifecycleProcessChange{},
 			Success:   false,
 		}
-		activeStopped := s.stopActiveLocked(5 * time.Second)
+		activeStopped := s.stopActiveLocked(shutdown.ActiveRunTimeout)
 		for name, candidate := range snapshot.processes {
 			if !candidate.active {
 				continue
@@ -1723,7 +1736,12 @@ func (s *Server) stopWorkLocked(ctx context.Context, all bool, task string) (_ *
 		s.mu.Lock()
 		active := s.active
 		s.mu.Unlock()
-		if active == nil || active.controller == nil {
+		controlled := active != nil && active.controller != nil
+		if controlled {
+			// A watch waiting for readiness or a prompt cannot accept controller
+			// commands yet. Full stop must still be able to cancel that watch.
+			unlock()
+		} else {
 			if mutationLease == nil {
 				mutationLease, _, err = s.acquireStopLease(ctx, false)
 				if err != nil {
@@ -1734,7 +1752,7 @@ func (s *Server) stopWorkLocked(ctx context.Context, all bool, task string) (_ *
 			mutationStarted = true
 		}
 		for _, name := range plan.ProcessesToStop {
-			if active != nil && active.controller != nil {
+			if controlled {
 				change, stopErr := active.controller.Stop(ctx, name)
 				if stopErr != nil {
 					lifecycle.Success = false
@@ -1767,7 +1785,11 @@ func (s *Server) stopWorkLocked(ctx context.Context, all bool, task string) (_ *
 		}
 		lifecycle.Stopped = uniqueSortedStrings(lifecycle.Stopped)
 		lifecycle.Affected = uniqueSortedStrings(lifecycle.Affected)
-		_ = markStoppedNodes(s.worktree, s.instanceID, lifecycle.Stopped)
+		// The controller already persisted the exact stopped generation.
+		// A late reply must not overwrite a newer service with the same name.
+		if !controlled {
+			_ = markStoppedNodes(s.worktree, s.instanceID, lifecycle.Stopped)
+		}
 		return &StopResult{InstanceID: s.instanceID, Stopped: lifecycle.Stopped, Lifecycle: lifecycle}, nil
 	}
 	if err != nil {
@@ -2425,7 +2447,7 @@ func (s *Server) invalidateAndRelaunchLocked(ctx context.Context, task string, u
 		lifecycle.Error = clierror.Describe(err, "task_failed", "execution")
 		return lifecycle, err
 	}
-	if !s.stopActiveLocked(5 * time.Second) {
+	if !s.stopActiveLocked(shutdown.ActiveRunTimeout) {
 		err := s.activeStopConflict()
 		lifecycle.Error = clierror.Describe(err, "task_failed", "execution")
 		return lifecycle, err
@@ -2545,7 +2567,7 @@ func (s *Server) restartLocked(ctx context.Context, projectName, task string, up
 			if readyTimeout <= 0 {
 				readyTimeout = 10 * time.Second
 			}
-			readyNode, readyErr := waitForTaskTerminalReadiness(ctx, s.worktree, s.instanceID, task, readyTimeout)
+			readyNode, readyErr := s.waitForTaskTerminalReadiness(ctx, started.RunID, task, readyTimeout)
 			if readyErr != nil {
 				lifecycle.Error = clierror.Describe(readyErr, "task_failed", "execution")
 				return nil, lifecycle, readyErr
@@ -2612,18 +2634,23 @@ func (s *Server) restartLocked(ctx context.Context, projectName, task string, up
 	return result, lifecycle, runErr
 }
 
-func waitForTaskTerminalReadiness(ctx context.Context, worktree, instanceID, task string, timeout time.Duration) (api.NodeStatus, error) {
+func (s *Server) waitForTaskTerminalReadiness(ctx context.Context, runID, task string, timeout time.Duration) (api.NodeStatus, error) {
 	deadline := time.NewTimer(timeout)
 	defer deadline.Stop()
 	ticker := time.NewTicker(25 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		state, err := instance.LoadStatus(worktree, instanceID)
-		if err == nil {
-			if node, ok := state.Nodes[task]; ok {
+		// The preceding run's stopped or ready nodes can remain visible until
+		// the relaunched engine publishes its own first status snapshot.
+		state, err := instance.LoadStatus(s.worktree, s.instanceID)
+		s.mu.Lock()
+		current := s.active != nil && s.active.runID == runID && !s.active.stopping
+		s.mu.Unlock()
+		if err == nil && state.RunID == runID {
+			if node, ok := state.Nodes[task]; ok && node.RunID == runID {
 				switch node.State {
 				case api.StateRunning:
-					if !node.Ready {
+					if !current || !node.Ready {
 						break
 					}
 					return node, nil
@@ -2635,6 +2662,9 @@ func waitForTaskTerminalReadiness(ctx context.Context, worktree, instanceID, tas
 					return node, fmt.Errorf("service %q did not become ready: %s", task, cause)
 				}
 			}
+		}
+		if !current {
+			return api.NodeStatus{}, fmt.Errorf("run %q stopped or was replaced before service %q became ready", runID, task)
 		}
 		select {
 		case <-ctx.Done():

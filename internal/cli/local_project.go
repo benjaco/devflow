@@ -16,6 +16,7 @@ import (
 
 	"github.com/benjaco/devflow/internal/adaptersource"
 	"github.com/benjaco/devflow/internal/clierror"
+	"github.com/benjaco/devflow/internal/fsutil"
 	"github.com/benjaco/devflow/internal/lock"
 	"github.com/benjaco/devflow/internal/projectversion"
 	"github.com/benjaco/devflow/internal/version"
@@ -58,6 +59,20 @@ func (a *App) execLocalProject(args []string, worktree string) error {
 	localBinary, err := ensureLocalProjectBinary(a.context(), bootstrapRoot, worktree)
 	if err != nil {
 		return err
+	}
+	if runtime.GOOS == "windows" && (len(args) == 0 || args[0] == "tui") {
+		// A mapped Windows image cannot be replaced. Keep the cached adapter
+		// available for rebuilds while this dashboard is open.
+		dir, err := os.MkdirTemp(filepath.Dir(localBinary), "dashboard-*")
+		if err != nil {
+			return clierror.Wrap(err, "bootstrap_failed", "bootstrap")
+		}
+		defer os.RemoveAll(dir)
+		image := filepath.Join(dir, filepath.Base(localBinary))
+		if err := fsutil.CopyFile(localBinary, image); err != nil {
+			return clierror.Wrap(err, "bootstrap_failed", "bootstrap")
+		}
+		localBinary = image
 	}
 	if a.githubCI && a.githubDebug {
 		githubWriteDebug(a.progressWriter(), "bootstrap adapter ready binary=%q", localBinary)
@@ -424,11 +439,13 @@ func buildLocalProjectBinary(ctx context.Context, bootstrapRoot, worktree string
 			return clierror.Wrap(err, "project_version_mismatch", "bootstrap")
 		}
 	}
-	if err := os.Rename(tmpTarget, target); err != nil {
-		_ = os.Remove(tmpTarget)
+	defer os.Remove(tmpTarget)
+	tmpKey := localBuildKeyPath(target) + ".tmp"
+	if err := os.WriteFile(tmpKey, []byte(buildKey+"\n"), 0o644); err != nil {
 		return err
 	}
-	return writeBuildKey(target, buildKey)
+	defer os.Remove(tmpKey)
+	return publishLocalProjectBinary(ctx, target, tmpTarget, tmpKey)
 }
 
 func localBuildDir(worktree string) string {
@@ -475,7 +492,7 @@ func localBuildModuleSource(buildDir, bootstrapRoot, worktree string) (string, e
 	}
 	var b strings.Builder
 	_, _ = fmt.Fprintf(&b, "module %s\n\n", modulePath)
-	_, _ = fmt.Fprintln(&b, "go 1.27.4")
+	_, _ = fmt.Fprintln(&b, "go 1.27.5")
 	_, _ = fmt.Fprintf(&b, "\nrequire %s %s\n", version.ModulePath, requireVersion)
 	if bootstrapRoot != "" {
 		_, _ = fmt.Fprintf(&b, "\nreplace %s => %s\n", version.ModulePath, modfile.AutoQuote(filepath.ToSlash(bootstrapRoot)))
@@ -543,13 +560,26 @@ func localBuildKeyPath(target string) string {
 	return target + ".buildkey"
 }
 
-func writeBuildKey(target, buildKey string) error {
-	path := localBuildKeyPath(target)
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(buildKey+"\n"), 0o644); err != nil {
+func publishLocalProjectBinary(ctx context.Context, target, tmpTarget, tmpKey string) error {
+	// A missing key sends readers back through localbuild.lock. Retire the old
+	// key first so even an interrupted swap cannot bless new code with it.
+	key := localBuildKeyPath(target)
+	previous := key + ".previous"
+	err := fsutil.Rename(ctx, key, previous)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	return os.Rename(tmp, path)
+	hadKey := err == nil
+	if err := fsutil.Rename(ctx, tmpTarget, target); err != nil {
+		if hadKey {
+			return errors.Join(err, fsutil.Rename(context.Background(), previous, key))
+		}
+		return err
+	}
+	if hadKey {
+		_ = os.Remove(previous)
+	}
+	return fsutil.Rename(ctx, tmpKey, key)
 }
 
 func localProjectBinarySuffix() string {

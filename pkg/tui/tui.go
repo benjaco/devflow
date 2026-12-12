@@ -18,6 +18,8 @@ import (
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 
+	"github.com/benjaco/devflow/internal/execution"
+	"github.com/benjaco/devflow/internal/shutdown"
 	"github.com/benjaco/devflow/internal/tasklog"
 	"github.com/benjaco/devflow/pkg/api"
 	"github.com/benjaco/devflow/pkg/daemon"
@@ -254,7 +256,13 @@ func runTUIApplication(app *tview.Application) (err error) {
 
 func writeDetachedQuitMessage(output io.Writer, root, instanceID string) {
 	inst, err := instance.Load(root, instanceID)
-	if err != nil || !inst.LastRun.Detached {
+	if err != nil || !inst.LastRun.Detached || !instance.ProcessAlive(inst.Daemon.PID) {
+		return
+	}
+	// LastRun is retained for restart even after the watch has stopped.
+	owner, err := execution.ReadOwner(root)
+	if err != nil || owner == nil || owner.Kind != "daemon" || owner.PID != inst.Daemon.PID ||
+		owner.Target != inst.LastRun.Target || owner.Mode != string(inst.LastRun.Mode) {
 		return
 	}
 	if output == nil {
@@ -268,7 +276,7 @@ func maybeStopDaemonForTUI(client *daemon.Client, enabled bool, diagnostics *tui
 		diagnostics.recordEvent("event=daemon_cleanup_skipped owned=false")
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), shutdown.RequestTimeout)
 	defer cancel()
 	requestID := fmt.Sprintf("tui-stop-%d-%d", os.Getpid(), time.Now().UnixNano())
 	diagnostics.recordEvent("event=daemon_cleanup_started request_id=%s owned=true", requestID)
@@ -400,6 +408,8 @@ func newDashboard(root, instanceID string) *dashboard {
 	d.setStatus("[green]ready")
 
 	d.app.EnableMouse(true)
+	// Keep bracketed paste out of shortcuts and tview's Ctrl+C handler.
+	d.app.EnablePaste(true)
 	d.app.SetRoot(d.pages, true)
 	d.app.SetFocus(d.logs)
 	d.app.SetInputCapture(d.captureKeys)
@@ -674,6 +684,9 @@ func (d *dashboard) handleKeys(event *tcell.EventKey) *tcell.EventKey {
 			d.openHelp()
 			return nil
 		case 'q':
+			if event.Modifiers() != tcell.ModNone {
+				return event
+			}
 			d.diagnostics.recordExitRequest("quit_binding", 0, "dashboard.handleKeys")
 			d.app.Stop()
 			return nil

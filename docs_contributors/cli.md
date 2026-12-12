@@ -40,6 +40,10 @@ Line-mode logs and attached watch use JSONL: each record occupies one line, incl
 
 `App.Context`, Ctrl+C and termination signals propagate to direct CI, validation, bootstrap compilation and local lock waits, repository repair, CLI installers and client waits. A canceled adapter build does not publish its temporary binary/key. Finite subprocess and Git cancellation stops their process trees. Unix bootstrap transfers into the local binary; Windows owns a child process and preserves its exit/result ownership. Cancelling a log reader, watch subscription or flush wait leaves the daemon's development execution running. Execution deadlines and `runs cancel <run-id>` address the operation itself; cancellation of a client wait alone does not cancel server work. A cancel response acknowledges the request; `runs show` supplies the eventual cleanup and terminal result.
 
+When another worktree is updating the shared instance index, an already
+registered worktree can start with its existing mapping. Run cancellation
+and operation deadlines also interrupt a pending first registration.
+
 Implemented commands:
 
 - `devflow` (default launcher behavior)
@@ -120,7 +124,7 @@ Running bare `devflow` now acts as the default operator entry path:
 - the repo-local launcher rebuilds the bootstrap binary when the content build key for the core `devflow` source tree changes
 - requires `./devflow.project.go` in the selected worktree
 - compiles a worktree-local binary into `<worktree>/.devflow/bin/devflow-local` when the project file or Devflow version/source inputs are newer
-- `exec`s into that worktree-local binary for all normal commands
+- runs the compiled adapter. On Windows, bare launch and `tui` use a session copy so another client can rebuild the adapter while the dashboard stays open
 - chooses the project's preferred default target (`up`, `fullstack`, or the adapter-defined default)
 - ensures the per-worktree daemon is running
 - if no daemon-owned watch loop is active for that target, starts the default target in daemon-owned watch mode
@@ -473,6 +477,9 @@ For watch-cycle events:
 
 `flush` is the readiness gate for detached watch workflows. It captures the selected project and target's active watch, waits for its observer baseline, and publishes a request plus sync sentinel. The engine reconciles queued, debounced, and newly observed changes after startup, rebuilds, and health probes before acknowledging the request. A replacement watch cannot satisfy the request, even when it selects the same target.
 
+Service readiness probes use the environment prepared for the running
+attempt. Flush does not rerun `BeforeRun` or persist hook-local values.
+
 Usage:
 
 ```bash
@@ -559,7 +566,7 @@ unchanged.
 {
   "version": "v0.2.0",
   "modulePath": "github.com/benjaco/devflow",
-  "goVersion": "go1.27.4",
+  "goVersion": "go1.27.5",
   "launcherVersion": "v0.1.0",
   "projectVersion": "v0.2.0"
 }
@@ -593,7 +600,16 @@ Bare `docs` is intentionally a usage error so agents and users do not accidental
 
 `restart` connects to the daemon. A service restart is handled by the active engine that owns the service handle: it stops only the planned service set, preserves unrelated services, assigns a new process generation, waits through the task readiness probe, and reports success only after a different ready identity exists. Repeated requests are serialized. A failed or stopped service can be started again while its daemon watch loop remains active. `restart --preview` returns the same `LifecyclePlan` without changing execution state. Non-service restart slices retain their finite attached execution behavior.
 
+When `restart` relaunches a previously stopped target, the result reflects
+the new run's readiness. A previous service PID or failure cannot satisfy
+the readiness check.
+
 `stop` is daemon-backed; if no daemon is running, it may start a short-lived daemon to reconcile persisted runtime state. `stop --task` is task-scoped: the active engine stops the named service and any planned active service dependents without canceling the active run or unrelated services. An already-stopped known task succeeds idempotently with an empty stopped set; an unknown task fails before changing processes. `stop --preview` returns the plan without mutation and never shuts down the daemon. With `--all`, DevFlow snapshots the live stop scope before cancellation, then reports confirmed stops of engine-owned services, explicitly recorded process/status refs, a running managed database, and the daemon. A partial failure retains confirmed `stopped` entries and adds per-resource `issues`; repeated cleanup does not claim absent resources. Recovery never discovers processes by scanning old launcher commands or parsing logs.
+
+A task stop can wait for the engine to finish startup. A concurrent
+`stop --all` can still cancel the watch while it waits for readiness or an
+operator answer. The interrupted task stop reports failure. A delayed reply
+cannot change the status of a replacement service.
 
 Stop and restart previews query the running daemon even after an adapter rebuild. An absent listener allows offline planning from the saved instance. Transport and planning errors are returned to the caller. Stop accepts exactly one scope, `--all` or `--task <name>`. Once a full stop succeeds, the daemon finishes shutting down even if its caller disconnects during the reply.
 
@@ -692,7 +708,20 @@ The operator console includes:
 
 Both `devflow tui` and bare `devflow` retain ownership of the specific daemon they start. On quit, a matching daemon performs full cleanup of its services and managed databases before shutting down. A replacement daemon ignores the old dashboard’s cleanup request and keeps its watch running. Quitting a dashboard attached to an existing detached watch prints its status and stop commands after restoring the terminal. An explicit `devflow stop --all` applies to the current worktree daemon.
 
-Dashboard quit bindings are `q` and `Ctrl+C`. Escape cancels an open dialog or
+After another client completes `stop --all`, quitting an open dashboard
+exits cleanly without a detached-run reminder. A missing listener with
+retained daemon or recovery state still reports a cleanup error to the
+dashboard that started it.
+
+Quit and `stop --all` allow a service to exhaust its default grace period and
+escalate to forced termination before reporting the result. If the daemon still
+cannot confirm active-run completion, it reports an ownership conflict. Check
+`status --json` and the retained run before retrying cleanup.
+
+Dashboard quit bindings are plain `q` and `Ctrl+C`. The dashboard ignores
+modified `q` for quit and enables bracketed paste. Intact paste events route
+text to the focused input field without triggering shortcuts. Unmarked text
+can still arrive as keystrokes. Escape cancels an open dialog or
 closes help; on the dashboard it is ignored and logged as
 `dashboard_escape_ignored`. Repeated or modified Escape never arms shutdown or
 triggers owned-daemon cleanup.

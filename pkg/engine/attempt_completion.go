@@ -10,10 +10,11 @@ import (
 )
 
 type attemptOutput struct {
-	task             string
-	callbackReturned bool
-	callbacks        []<-chan struct{}
-	resources        []attemptResource
+	task              string
+	callbackReturned  bool
+	readinessInFlight int
+	readinessEnv      map[string]string
+	resources         []attemptResource
 }
 
 type attemptResource struct {
@@ -21,20 +22,36 @@ type attemptResource struct {
 	done   <-chan struct{}
 }
 
-func (s *runState) trackAttemptReadiness(attemptID string, ready project.ReadyFunc) project.ReadyFunc {
+func (s *runState) trackAttemptReadiness(rt *project.Runtime, task project.Task) project.ReadyFunc {
+	ready := task.Ready
 	if ready == nil {
 		return nil
 	}
-	done := make(chan struct{})
+	// Register before launching the goroutine. Cancellation can stop waiting
+	// before a probe even starts, and a long watch can run many flush probes.
 	s.mu.Lock()
-	if output := s.attemptOutputs[attemptID]; output != nil {
-		output.callbacks = append(output.callbacks, done)
+	defer s.mu.Unlock()
+	output := s.attemptOutputs[rt.AttemptID]
+	if output == nil {
+		return ready
 	}
-	s.mu.Unlock()
+	// Startup sees BeforeRun's private environment. Each flush must probe
+	// that same service without replaying the hook or sharing writable maps.
+	if s.req.Mode == api.ModeWatch && task.BeforeRun != nil {
+		if output.readinessEnv == nil {
+			output.readinessEnv = cloneMap(rt.Env)
+		} else {
+			rt.Env = cloneMap(output.readinessEnv)
+		}
+	}
+	output.readinessInFlight++
 	return func(ctx context.Context, rt *project.Runtime) error {
-		// A readiness timeout stops waiting, not the adapter callback. Its runtime
-		// can still append diagnostics until the callback actually returns.
-		defer close(done)
+		// A late return cannot reopen a finalized attempt.
+		defer func() {
+			s.mu.Lock()
+			output.readinessInFlight--
+			s.mu.Unlock()
+		}()
 		return ready(ctx, rt)
 	}
 }
@@ -94,7 +111,7 @@ func (s *runState) completeAttempt(attemptID string) {
 	var finished *api.TaskAttempt
 	s.mu.Lock()
 	output := s.attemptOutputs[attemptID]
-	if output == nil || !output.callbackReturned || s.req.session == nil {
+	if output == nil || !output.callbackReturned || output.readinessInFlight != 0 || s.req.session == nil {
 		s.mu.Unlock()
 		return
 	}
@@ -102,14 +119,6 @@ func (s *runState) completeAttempt(attemptID string) {
 		// Cleanup can still change final task state even after an early exit.
 		s.mu.Unlock()
 		return
-	}
-	for _, done := range output.callbacks {
-		select {
-		case <-done:
-		default:
-			s.mu.Unlock()
-			return
-		}
 	}
 	for _, resource := range output.resources {
 		if resource.handle.Alive() {

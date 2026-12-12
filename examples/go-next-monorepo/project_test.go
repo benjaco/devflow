@@ -185,7 +185,6 @@ func TestExampleProjectWatchSelectiveReruns(t *testing.T) {
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 	errCh := make(chan error, 1)
 	go func() {
 		errCh <- eng.Watch(ctx, engine.Request{
@@ -195,7 +194,21 @@ func TestExampleProjectWatchSelectiveReruns(t *testing.T) {
 			MaxParallel: 4,
 		})
 	}()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case err := <-errCh:
+			if err != nil {
+				t.Errorf("watch returned error: %v", err)
+			}
+		case <-time.After(4 * time.Second):
+			t.Error("timed out waiting for watch shutdown")
+			<-errCh // Join before TempDir removal even on failure.
+		}
+		waitForExampleLogFilesReleased(t, worktree)
+	})
 
+	waitForExampleWatchReady(t, worktree)
 	if !waitForStableTraceCounts(8*time.Second, 500*time.Millisecond, worktree, map[string]int{
 		"prisma_migrate":   1,
 		"postgres":         1,
@@ -205,8 +218,6 @@ func TestExampleProjectWatchSelectiveReruns(t *testing.T) {
 	}) {
 		t.Fatalf("initial watch run did not settle: %s", traceSnapshot(worktree, "prisma_migrate", "postgres", "backend_dev", "frontend_dev", "frontend_codegen"))
 	}
-	waitForExampleWatchReady(t, worktree)
-
 	prismaBaseline := traceCount(worktree, "prisma_migrate")
 	postgresBaseline := traceCount(worktree, "postgres")
 	backendBaseline := traceCount(worktree, "backend_dev")
@@ -239,17 +250,6 @@ func TestExampleProjectWatchSelectiveReruns(t *testing.T) {
 	if got := traceCount(worktree, "backend_dev"); got != backendAfterMigration {
 		t.Fatalf("unexpected backend restart after frontend change: got %d baseline %d", got, backendAfterMigration)
 	}
-
-	cancel()
-	select {
-	case err := <-errCh:
-		if err != nil {
-			t.Fatalf("watch returned error: %v", err)
-		}
-	case <-time.After(4 * time.Second):
-		t.Fatal("timed out waiting for watch shutdown")
-	}
-	waitForExampleLogFilesReleased(t, worktree)
 }
 
 func TestExampleProjectFlushSettlesWatchChange(t *testing.T) {
@@ -448,17 +448,45 @@ func traceSnapshot(worktree string, tasks ...string) string {
 	return strings.Join(parts, " ")
 }
 
-func waitForExampleWatchReady(t *testing.T, worktree string) string {
+func waitForExampleWatchReady(t *testing.T, worktree string) {
 	t.Helper()
 	instanceID, realWorktree, err := instance.IDForWorktree(worktree)
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, 8*time.Second, func() bool {
-		_, err := os.Stat(instance.FlushWatchReadyPath(realWorktree, instanceID))
-		return err == nil
-	})
-	return instanceID
+	// Bound stalls during the initial DAG separately from the edit under test.
+	// Repeated writes or restarts of the same task cannot extend the wait.
+	const stall = 8 * time.Second
+	deadline := time.Now().Add(stall)
+	completed := make(map[string]bool)
+	readyPath := instance.FlushWatchReadyPath(realWorktree, instanceID)
+	for {
+		marker, markerErr := os.ReadFile(readyPath)
+		status, statusErr := instance.LoadStatus(realWorktree, instanceID)
+		if statusErr == nil {
+			for name, node := range status.Nodes {
+				if node.State == api.StateFailed || node.State == api.StateDegraded {
+					t.Fatalf("initial watch failed at %s: %+v", name, node)
+				}
+				if !completed[name] && (node.Ready || node.State == api.StateDone || node.State == api.StateCached) {
+					completed[name] = true
+					deadline = time.Now().Add(stall)
+				}
+			}
+			if markerErr == nil && len(marker) > 0 {
+				for _, name := range []string{"postgres", "backend_dev", "frontend_dev"} {
+					if !status.Nodes[name].Ready {
+						t.Fatalf("initial watch settled without ready %s: %+v", name, status.Nodes[name])
+					}
+				}
+				return
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("initial watch stalled for %s: marker error=%v status=%+v status error=%v", stall, markerErr, status, statusErr)
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
 }
 
 func assertFileExists(t *testing.T, path string) {
